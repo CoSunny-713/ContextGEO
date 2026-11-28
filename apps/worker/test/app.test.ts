@@ -212,6 +212,33 @@ describe("관리자", () => {
   });
 });
 
+describe("리포트·카테고리", () => {
+  it("카테고리 목록", async () => {
+    const r = (await (await t.call("GET", "/api/categories")).json()) as { categories: Array<{ slug: string }> };
+    expect(r.categories.map((c) => c.slug)).toContain("ai-meeting-notes");
+  });
+  it("모르는 도메인 404, 내부 호스트 400", async () => {
+    expect((await t.call("GET", "/api/companies/nobody.kr/report")).status).toBe(404);
+    expect((await t.call("GET", "/api/companies/localhost/report")).status).toBe(400);
+  });
+  it("등록 전엔 서류만, 등록 후엔 이름은 확인 뒤에만 + API 기준 라벨", async () => {
+    await t.call("POST", "/api/screen", { domain: "other.kr", turnstileToken: t.token() });
+    const pre = (await (await t.call("GET", "/api/companies/other.kr/report")).json()) as { registered: boolean; screening: unknown };
+    expect(pre.registered).toBe(false);
+    expect(pre.screening).not.toBeNull();
+    await registerAndVerify();
+    const auth = { authorization: "Bearer admin-token-0123456789abcdef" };
+    expect((await t.call("POST", "/api/admin/rescore", { categorySlug: "ai-meeting-notes" }, { authorization: "Bearer nope-nope-nope-nope-nope" })).status).toBe(401);
+    const rs = await t.call("POST", "/api/admin/rescore", { categorySlug: "ai-meeting-notes" }, auth);
+    expect(rs.status).toBe(200);
+    const rep = (await (await t.call("GET", "/api/companies/newco.kr/report")).json()) as { name: string; label: string; score: { total: number } | null; answers: unknown[] };
+    expect(rep.name).toBe("뉴코");
+    expect(rep.label).toContain("API 기준");
+    expect(rep.score).not.toBeNull();
+    expect(rep.answers.length).toBeLessThanOrEqual(20);
+  });
+});
+
 describe("로그에 토큰 없음", () => {
   it("등록·확인 과정에서 console에 토큰이 찍히지 않음", async () => {
     const spy = vi.spyOn(console, "log");

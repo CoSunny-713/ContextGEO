@@ -19,3 +19,17 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm build
 3. 카테고리·질문 승인 후 `seeds/`의 SQL 적용
 
 API 키는 Claude Code나 로컬 셸 환경 변수에 넣지 않는다.
+
+## 로컬 화면 확인 (AI 호출 없음)
+
+```bash
+pnpm --filter web build
+cd apps/worker
+npx wrangler d1 migrations apply context-geo --local
+node ../../scripts/dev-seed.mjs > /tmp/seed.sql && npx wrangler d1 execute context-geo --local --file /tmp/seed.sql
+npx wrangler dev --local --var TURNSTILE_SECRET:<Turnstile 테스트 비밀값> --var ADMIN_TOKEN:<20자 이상 아무 값> --var HASH_SALT:dev
+curl -X POST localhost:8787/api/admin/rescore -H "authorization: Bearer <위 값>" -H "content-type: application/json" -d '{"categorySlug":"ai-meeting-notes"}'
+```
+
+가상 데이터(`*.example.com`)만 쓴다. `GEO_CLAUDE_KEY`가 없으므로 측정 요청은 실패하고 과금되지 않는다.
+Turnstile 비밀값은 Cloudflare가 문서에 공개한 테스트용 값을 넣는다 (값은 Cloudflare Turnstile 문서 "Testing"에서 확인). 사이트 키가 없으면 화면에 확인 상자 대신 안내 문구가 나온다.
