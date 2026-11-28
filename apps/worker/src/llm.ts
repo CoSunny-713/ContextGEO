@@ -1,0 +1,107 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { MEASUREMENT_SPEC } from "@geo/core";
+
+/**
+ * LLM 포트. 테스트는 FakeLlm을 쓰고 실제 API를 부르지 않는다.
+ * 실제 구현은 Worker Secret GEO_CLAUDE_KEY로만 인증한다 (ANTHROPIC_API_KEY 미사용).
+ */
+export interface Citation { url: string; title?: string; citedText?: string }
+export interface Usage {
+  input_tokens: number;
+  output_tokens: number;
+  cache_creation_input_tokens?: number | null;
+  cache_read_input_tokens?: number | null;
+  server_tool_use?: { web_search_requests?: number } | null;
+}
+export interface AskResult {
+  model: string;
+  stopReason: string | null;
+  text: string;
+  citations: Citation[];
+  usage: Usage;
+}
+export interface LlmClient {
+  /** 측정 질문 (웹 검색 1회) */
+  ask(prompt: string): Promise<AskResult>;
+  /** 판정 (검색 없음, JSON) */
+  judge(system: string, user: string): Promise<{ json: unknown; usage: Usage; model: string }>;
+}
+
+/**
+ * 단가 (claude-api 스킬 가격표 2026-11-03 캐시: Haiku 5.5 입력 $0.10/M, 출력 $0.50/M, 프롬프트 100K 이하).
+ * 웹 검색 $10/1,000회. 캐시 쓰기는 1.25배로 보수 계산. 실측(P2-4)에서 Console 사용 내역과 대조할 것.
+ */
+export const PRICE_MICRO = { inputPerToken: 0.1, outputPerToken: 0.5, perSearch: 10_000 } as const;
+
+export function costMicro(u: Usage): number {
+  const input = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + 1.25 * (u.cache_creation_input_tokens ?? 0);
+  const searches = u.server_tool_use?.web_search_requests ?? 0;
+  return Math.ceil(input * PRICE_MICRO.inputPerToken + (u.output_tokens ?? 0) * PRICE_MICRO.outputPerToken + searches * PRICE_MICRO.perSearch);
+}
+
+/** 호출 전 예약액: 검색 1회 + 입력 50K + 출력 max_tokens 상한 → 넉넉히 잡는다 */
+export const ASK_RESERVE_MICRO = 10_000 + 50_000 * PRICE_MICRO.inputPerToken + MEASUREMENT_SPEC.maxTokens * PRICE_MICRO.outputPerToken; // ≈ $0.016
+export const JUDGE_RESERVE_MICRO = 20_000 * PRICE_MICRO.inputPerToken + 1000 * PRICE_MICRO.outputPerToken; // ≈ $0.0025
+
+type ContentBlock = { type: string; text?: string; citations?: Array<{ url?: string; title?: string | null; cited_text?: string }> | null };
+
+export function extractAnswer(content: ContentBlock[]): { text: string; citations: Citation[] } {
+  const text: string[] = [];
+  const seen = new Map<string, Citation>();
+  for (const b of content) {
+    if (b.type !== "text" || typeof b.text !== "string") continue;
+    text.push(b.text);
+    for (const c of b.citations ?? []) {
+      if (!c.url || !c.url.startsWith("https://")) continue; // 링크는 https citation만 (레드팀 필수 7)
+      if (!seen.has(c.url)) seen.set(c.url, { url: c.url, title: c.title ?? undefined, citedText: c.cited_text });
+    }
+  }
+  return { text: text.join(""), citations: [...seen.values()] };
+}
+
+export class AnthropicLlm implements LlmClient {
+  private client: Anthropic;
+  constructor(apiKey: string) {
+    this.client = new Anthropic({ apiKey, maxRetries: 1 });
+  }
+
+  async ask(prompt: string): Promise<AskResult> {
+    const msg = await this.client.messages.create({
+      model: MEASUREMENT_SPEC.model,
+      max_tokens: MEASUREMENT_SPEC.maxTokens,
+      output_config: { effort: MEASUREMENT_SPEC.effort },
+      tools: [
+        {
+          type: MEASUREMENT_SPEC.webSearchTool,
+          name: "web_search",
+          max_uses: MEASUREMENT_SPEC.webSearchMaxUses,
+          user_location: { ...MEASUREMENT_SPEC.userLocation },
+        },
+      ],
+      messages: [{ role: "user", content: prompt }],
+    });
+    const { text, citations } = extractAnswer(msg.content as unknown as ContentBlock[]);
+    return { model: msg.model, stopReason: msg.stop_reason, text, citations, usage: msg.usage as unknown as Usage };
+  }
+
+  async judge(system: string, user: string) {
+    const msg = await this.client.messages.create({
+      model: MEASUREMENT_SPEC.model,
+      max_tokens: 1000,
+      output_config: { effort: "low" },
+      system,
+      messages: [{ role: "user", content: user }],
+    });
+    const text = (msg.content as unknown as ContentBlock[]).filter((b) => b.type === "text").map((b) => b.text).join("");
+    let json: unknown = null;
+    const m = /\{[\s\S]*\}/.exec(text);
+    if (m) {
+      try {
+        json = JSON.parse(m[0]);
+      } catch {
+        json = null;
+      }
+    }
+    return { json, usage: msg.usage as unknown as Usage, model: msg.model };
+  }
+}

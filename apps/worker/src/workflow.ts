@@ -1,0 +1,24 @@
+import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
+import { NonRetryableError } from "cloudflare:workflows";
+import { DEFAULT_TIER_PLAN } from "@geo/core";
+import { budgetStub } from "./budget-do";
+import { runTier, type RunRequest, type StepLike } from "./engine";
+import type { Env } from "./env";
+import { AnthropicLlm } from "./llm";
+
+/** 측정 Workflow: API 호출 1개 = step 1개 (무료 플랜 스텝당 CPU 10ms, 인스턴스당 1,024스텝). */
+export class MeasureWorkflow extends WorkflowEntrypoint<Env, RunRequest> {
+  async run(event: WorkflowEvent<RunRequest>, step: WorkflowStep) {
+    if (!this.env.GEO_CLAUDE_KEY) throw new NonRetryableError("GEO_CLAUDE_KEY secret is not set");
+    const adapter: StepLike = {
+      do: <T>(name: string, fn: () => Promise<T>) =>
+        step.do(name, { retries: { limit: 2, delay: "10 seconds", backoff: "exponential" }, timeout: "2 minutes" }, fn as never) as Promise<T>,
+    };
+    const outcome = await runTier(
+      { db: this.env.DB, llm: new AnthropicLlm(this.env.GEO_CLAUDE_KEY), budget: budgetStub(this.env.BUDGET), plan: DEFAULT_TIER_PLAN },
+      adapter,
+      event.payload,
+    );
+    return outcome;
+  }
+}

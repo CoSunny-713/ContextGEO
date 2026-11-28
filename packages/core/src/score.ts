@@ -1,0 +1,147 @@
+import { DOCS_CHECK_COUNT, MEASUREMENT_SPEC, METRICS, type MetricKey } from "./spec";
+import { wilson, type Interval } from "./wilson";
+import { mulberry32 } from "./rng";
+
+/** 판정이 끝난 응답 1개 (카테고리 질문). 회사별로 계산한 값. */
+export interface ResponseObs {
+  promptId: string;
+  /** 응답 원문에 회사 이름/별칭이 등장 (코드 문자열 매칭) */
+  mentioned: boolean;
+  /** 판정 모델이 뽑은 '추천 목록' 안에 회사가 있음 (원문 재검증 통과분만) */
+  recommended: boolean;
+  /** API citation 필드에 출처가 1개 이상 */
+  hasCitations: boolean;
+  /** citation 중 회사 도메인이 있음 */
+  citesOwnDomain: boolean;
+}
+
+export type ClaimVerdict = "correct" | "wrong" | "unverifiable";
+export interface ClaimObs { verdict: ClaimVerdict }
+
+export interface ScoreInput {
+  docsPassed: number;
+  responses: ResponseObs[];
+  /** null = 소유 확인 전 → 정확도 판정 보류 */
+  claims: ClaimObs[] | null;
+}
+
+export interface MetricResult {
+  key: MetricKey;
+  k: number;
+  n: number;
+  /** 비율 (n=0이면 0) */
+  rate: number;
+  /** Wilson 95% (비율 범위) */
+  interval: Interval;
+  points: number;
+  maxPoints: number;
+  pending: boolean;
+}
+
+export interface ScoreResult {
+  specVersion: string;
+  total: number;
+  /** 질문 단위 부트스트랩 95% */
+  ci: Interval;
+  metrics: Record<MetricKey, MetricResult>;
+  sampleSize: number;
+  discoveryZero: boolean;
+}
+
+function points(key: MetricKey, rate: number): number {
+  const m = METRICS[key];
+  return m.weight * Math.min(1, rate / m.fullAt);
+}
+
+function metric(key: MetricKey, k: number, n: number, pending = false): MetricResult {
+  const rate = n === 0 ? 0 : k / n;
+  return {
+    key,
+    k,
+    n,
+    rate,
+    interval: wilson(k, n),
+    points: pending ? 0 : points(key, rate),
+    maxPoints: METRICS[key].weight,
+    pending,
+  };
+}
+
+function computePoint(input: ScoreInput): Record<MetricKey, MetricResult> {
+  const r = input.responses;
+  const withCites = r.filter((x) => x.hasCitations);
+  const decidable = (input.claims ?? []).filter((c) => c.verdict !== "unverifiable");
+  const correct = decidable.filter((c) => c.verdict === "correct").length;
+  const accuracyPending = input.claims === null || decidable.length < MEASUREMENT_SPEC.minAccuracyClaims;
+  if (input.docsPassed < 0 || input.docsPassed > DOCS_CHECK_COUNT) throw new RangeError("docsPassed");
+  return {
+    docs: metric("docs", input.docsPassed, DOCS_CHECK_COUNT),
+    discovery: metric("discovery", r.filter((x) => x.mentioned).length, r.length),
+    recommendation: metric("recommendation", r.filter((x) => x.recommended).length, r.length),
+    accuracy: metric("accuracy", correct, decidable.length, accuracyPending),
+    citation: metric("citation", withCites.filter((x) => x.citesOwnDomain).length, withCites.length),
+  };
+}
+
+function sum(m: Record<MetricKey, MetricResult>): number {
+  return (Object.keys(m) as MetricKey[]).reduce((s, k) => s + m[k].points, 0);
+}
+
+function percentile(sorted: number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.round(p * (sorted.length - 1))));
+  return sorted[idx]!;
+}
+
+/**
+ * 총점 + 질문 단위(cluster) 부트스트랩 오차.
+ * 같은 질문의 반복 응답은 서로 상관되므로 질문 단위로 복원추출한다 (판정기준 v2 2-3).
+ */
+export function computeScore(input: ScoreInput, opts: { iterations?: number; seed?: number } = {}): ScoreResult {
+  const metrics = computePoint(input);
+  const total = sum(metrics);
+  const iterations = opts.iterations ?? 1000;
+  const rand = mulberry32(opts.seed ?? 42);
+
+  const byPrompt = new Map<string, ResponseObs[]>();
+  for (const r of input.responses) {
+    const list = byPrompt.get(r.promptId) ?? [];
+    list.push(r);
+    byPrompt.set(r.promptId, list);
+  }
+  const groups = [...byPrompt.values()];
+  const claims = input.claims;
+
+  const totals: number[] = [];
+  for (let i = 0; i < iterations; i++) {
+    const resampled: ResponseObs[] = [];
+    for (let g = 0; g < groups.length; g++) {
+      resampled.push(...groups[Math.floor(rand() * groups.length)]!);
+    }
+    let claimSample: ClaimObs[] | null = null;
+    if (claims !== null) {
+      claimSample = [];
+      for (let c = 0; c < claims.length; c++) claimSample.push(claims[Math.floor(rand() * claims.length)]!);
+    }
+    totals.push(sum(computePoint({ docsPassed: input.docsPassed, responses: resampled, claims: claimSample })));
+  }
+  totals.sort((a, b) => a - b);
+  const ci = groups.length === 0 && claims === null ? { low: total, high: total } : {
+    low: Math.min(total, percentile(totals, 0.025)),
+    high: Math.max(total, percentile(totals, 0.975)),
+  };
+
+  return {
+    specVersion: MEASUREMENT_SPEC.version,
+    total,
+    ci,
+    metrics,
+    sampleSize: input.responses.length,
+    discoveryZero: metrics.discovery.k === 0,
+  };
+}
+
+/** 최근 N회 측정만 남긴다 (롤링 표본, 최대 60응답). runs는 오래된 것 → 최신 순. */
+export function rollingWindow<T>(runs: T[][], n = MEASUREMENT_SPEC.rollingRuns): T[] {
+  return runs.slice(-n).flat();
+}
