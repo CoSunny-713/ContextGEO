@@ -9,6 +9,7 @@ import { hitRateLimit, RATE_RULES } from "./ratelimit";
 import { runScreening } from "./screening";
 import { categoryCitedSnippets, identityOf, rescoreCompany } from "./scoring";
 import { verifyTurnstile } from "./turnstile";
+import { siteHasToken, VERIFY_FILE_PATH, VERIFY_META_NAME } from "./siteverify";
 import type { RunRequest } from "./engine";
 
 export interface AppDeps {
@@ -20,6 +21,7 @@ export interface AppDeps {
 }
 
 const SCREEN_CACHE_MS = 24 * 3600 * 1000;
+const SITE_CHALLENGE_TTL_MS = 7 * 24 * 3600 * 1000;
 const MAGIC_LINK_TTL_MS = 30 * 60 * 1000;
 
 type C = Context<{ Bindings: Env }>;
@@ -64,6 +66,15 @@ const FactsBody = z.object({
   price: z.string().trim().min(1).max(300).optional(),
   target: z.string().trim().min(1).max(300).optional(),
   feature: z.string().trim().min(1).max(500).optional(),
+});
+
+const SiteStartBody = z.object({
+  domain: z.string().max(253),
+  name: z.string().trim().min(1).max(60),
+  aliases: z.array(z.string().trim().min(2).max(60)).max(5).default([]),
+  categorySlug: z.string().max(60),
+  consentRequired: z.literal(true),
+  turnstileToken: z.string(),
 });
 
 /** 이메일 도메인이 회사 도메인과 같거나 그 하위 도메인인가 (소유 확인, 레드팀 필수 4) */
@@ -175,6 +186,62 @@ export function createApp(deps: AppDeps) {
     return c.json({ manageToken });
   });
 
+  /**
+   * 사이트 토큰 소유 확인 ① 시작: 토큰 발급 (공개값, 사이트에 올려야 의미가 있음). 이메일 없이 가능.
+   * 토큰 원문은 DB에 저장하지 않고 해시만 저장 → 확인 단계에서 사용자가 다시 보낸다.
+   */
+  app.post("/api/companies/site-verification", async (c) => {
+    const parsed = SiteStartBody.safeParse(await jsonBody(c));
+    if (!parsed.success) return c.json({ error: "invalid_input", fields: parsed.error.issues.map((i) => i.path.join(".")) }, 400);
+    const b = parsed.data;
+    const d = normalizeDomainInput(b.domain, c.env.SELF_DOMAIN);
+    if (!d.ok) return c.json({ error: d.reason }, 400);
+    const ipHash = await saltedHash(clientIp(c) ?? "unknown", c.env.HASH_SALT);
+    const rl = await hitRateLimit(c.env.DB, `register:ip:${ipHash}`, RATE_RULES.registerPerIp, now());
+    if (!rl.allowed) return c.json({ error: "rate_limited", retryAfterSec: rl.retryAfterSec }, 429);
+    if (!(await verifyTurnstile(c.env.DB, c.env.TURNSTILE_SECRET, b.turnstileToken, clientIp(c), deps.fetcher))) return c.json({ error: "turnstile_failed" }, 403);
+    const cat = await c.env.DB.prepare("SELECT id FROM categories WHERE slug = ?").bind(b.categorySlug).first<{ id: number }>();
+    if (!cat) return c.json({ error: "unknown_category" }, 400);
+    let co = await c.env.DB.prepare("SELECT id FROM companies WHERE domain = ?").bind(d.domain).first<{ id: number }>();
+    if (!co) {
+      co = await c.env.DB
+        .prepare("INSERT INTO companies (domain, name, aliases_json, category_id, consent_required_at) VALUES (?, ?, ?, ?, datetime('now')) RETURNING id")
+        .bind(d.domain, b.name, JSON.stringify(b.aliases), cat.id).first<{ id: number }>();
+    }
+    const token = `cgv-${randomToken(18)}`;
+    await c.env.DB.prepare("INSERT INTO site_challenges (token_hash, company_id, expires_at) VALUES (?, ?, ?)")
+      .bind(await sha256Hex(token), co!.id, now() + SITE_CHALLENGE_TTL_MS).run();
+    return c.json({
+      token,
+      expiresInDays: 7,
+      meta: `<meta name="${VERIFY_META_NAME}" content="${token}">`,
+      file: { path: VERIFY_FILE_PATH, url: `https://${d.domain}${VERIFY_FILE_PATH}`, content: token },
+    }, 201);
+  });
+
+  /** 사이트 토큰 소유 확인 ② 확인: 사이트에서 토큰을 찾으면 관리 토큰 발급. 도메인당 시간 10회. */
+  app.post("/api/companies/site-verification/check", async (c) => {
+    const body = (await jsonBody(c)) as { domain?: unknown; token?: unknown } | null;
+    const d = normalizeDomainInput(body?.domain, c.env.SELF_DOMAIN);
+    if (!d.ok) return c.json({ error: d.reason }, 400);
+    if (typeof body?.token !== "string" || !/^cgv-[A-Za-z0-9_-]{20,40}$/.test(body.token)) return c.json({ error: "invalid_token" }, 400);
+    const rl = await hitRateLimit(c.env.DB, `siteverify:domain:${d.domain}`, RATE_RULES.siteVerifyPerDomain, now());
+    if (!rl.allowed) return c.json({ error: "rate_limited", retryAfterSec: rl.retryAfterSec }, 429);
+    const hash = await sha256Hex(body.token);
+    const ch = await c.env.DB
+      .prepare("SELECT s.company_id, s.expires_at, s.used_at FROM site_challenges s JOIN companies co ON co.id = s.company_id WHERE s.token_hash = ? AND co.domain = ?")
+      .bind(hash, d.domain).first<{ company_id: number; expires_at: number; used_at: number | null }>();
+    if (!ch || ch.used_at !== null || ch.expires_at < now()) return c.json({ error: "invalid_token" }, 400);
+    const where = await siteHasToken(d.domain, body.token, deps.fetcher);
+    if (!where) return c.json({ error: "token_not_found_on_site", meta: VERIFY_META_NAME, file: VERIFY_FILE_PATH }, 409);
+    const used = await c.env.DB.prepare("UPDATE site_challenges SET used_at = ? WHERE token_hash = ? AND used_at IS NULL").bind(now(), hash).run();
+    if (!used.meta.changes) return c.json({ error: "invalid_token" }, 400);
+    const manageToken = randomToken();
+    await c.env.DB.prepare("UPDATE companies SET verified_at = COALESCE(verified_at, datetime('now')), manage_token_hash = ? WHERE id = ?")
+      .bind(await sha256Hex(manageToken), ch.company_id).run();
+    return c.json({ manageToken, method: where });
+  });
+
   async function ownerCompany(c: C) {
     const t = bearer(c);
     if (!t) return null;
@@ -236,6 +303,7 @@ export function createApp(deps: AppDeps) {
       db.prepare("DELETE FROM scores WHERE company_id = ?").bind(co.id),
       db.prepare("DELETE FROM company_facts WHERE company_id = ?").bind(co.id),
       db.prepare("DELETE FROM magic_links WHERE company_id = ?").bind(co.id),
+      db.prepare("DELETE FROM site_challenges WHERE company_id = ?").bind(co.id),
       db.prepare("DELETE FROM screenings WHERE domain = ?").bind(co.domain),
       db.prepare("DELETE FROM companies WHERE id = ?").bind(co.id),
     ]);
@@ -259,6 +327,8 @@ export function createApp(deps: AppDeps) {
       range: { low: s.ci_low, high: s.ci_high },
       rank: s.rank,
       rankName: RANKS.find((r) => r.id === s.rank)?.name,
+      accuracyUnverified: metrics.accuracy.pending === true,
+      accuracyNote: metrics.accuracy.pending ? "정확도 미확인: 소유 확인 전이거나 판정할 주장이 부족해 나머지 지표로 100점 환산" : null,
       title: displayTitle({ discoveryZero: metrics.discovery.k === 0, docsPassed: metrics.docs.k, rank: s.rank }),
       badge: s.badge,
       pointsToPromotion: pointsToPromotion(s.rank, s.total),

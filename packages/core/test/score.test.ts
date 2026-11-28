@@ -61,10 +61,20 @@ describe("computeScore — 경계", () => {
     expect(r.metrics.accuracy.pending).toBe(true);
     expect(r.metrics.accuracy.points).toBe(0);
   });
-  it("소유 확인 전(null) → 정확도 보류", () => {
+  it("소유 확인 전(null) → 정확도 보류, 나머지 75점을 100점으로 다시 나눔", () => {
     const r = computeScore({ docsPassed: 3, responses: [], claims: null });
     expect(r.metrics.accuracy.pending).toBe(true);
-    expect(r.total).toBeCloseTo(5, 5);
+    expect(r.accuracyUnverified).toBe(true);
+    expect(r.total).toBeCloseTo((5 * 100) / 75, 5);
+  });
+  it("정확도 미확인이어도 나머지 만점이면 100점 (75점 상한 없음)", () => {
+    const r = computeScore({ docsPassed: 6, responses: responses({ mentioned: 20, recommended: 20, withCites: 20, ownCites: 20 }), claims: null });
+    expect(r.total).toBeCloseTo(100, 5);
+  });
+  it("정확도 확인되면 accuracyUnverified=false", () => {
+    const r = computeScore({ docsPassed: 0, responses: [], claims: claims(3, 0) });
+    expect(r.accuracyUnverified).toBe(false);
+    expect(r.total).toBeCloseTo(25, 5);
   });
   it("인용 있는 응답이 0이면 인용도 0, n=0", () => {
     const r = computeScore({ docsPassed: 0, responses: responses({ mentioned: 1, recommended: 0, withCites: 0, ownCites: 0 }), claims: null });

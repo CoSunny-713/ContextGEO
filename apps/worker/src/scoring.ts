@@ -76,8 +76,8 @@ export async function rescoreCompany(db: D1Database, companyId: number, cache?: 
   const rank = nextRank(prev?.rank ?? null, result.total, result.ci);
   const badge = badgeFor(rank, result.ci);
   await db
-    .prepare("INSERT INTO scores (company_id, spec_version, total, ci_low, ci_high, rank, badge, sample_size, metrics_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(companyId, result.specVersion, result.total, result.ci.low, result.ci.high, rank, badge?.label ?? null, result.sampleSize, JSON.stringify(result.metrics))
+    .prepare("INSERT INTO scores (company_id, spec_version, scoring_version, total, ci_low, ci_high, rank, badge, sample_size, metrics_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(companyId, result.specVersion, result.scoringVersion, result.total, result.ci.low, result.ci.high, rank, badge?.label ?? null, result.sampleSize, JSON.stringify(result.metrics))
     .run();
   return { ...result, rank, badge };
 }

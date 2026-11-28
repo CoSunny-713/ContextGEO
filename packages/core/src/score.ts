@@ -1,4 +1,5 @@
-import { DOCS_CHECK_COUNT, MEASUREMENT_SPEC, METRICS, type MetricKey } from "./spec";
+import { DOCS_CHECK_COUNT, MEASUREMENT_SPEC, type MetricKey } from "./spec";
+import { DEFAULT_SCORING, type ScoringConfig } from "./scoring-config";
 import { wilson, type Interval } from "./wilson";
 import { mulberry32 } from "./rng";
 
@@ -40,7 +41,11 @@ export interface MetricResult {
 
 export interface ScoreResult {
   specVersion: string;
+  scoringVersion: string;
+  /** 100점 만점 기준 총점. 정확도 보류 시 나머지 지표 합을 (100 - 정확도 배점)으로 나눠 100점으로 환산 */
   total: number;
+  /** 정확도가 보류(소유 미확인·주장 부족)라 나머지 지표로 다시 나눴는가 → 화면에 "정확도 미확인" 표시 */
+  accuracyUnverified: boolean;
   /** 질문 단위 부트스트랩 95% */
   ci: Interval;
   metrics: Record<MetricKey, MetricResult>;
@@ -48,12 +53,12 @@ export interface ScoreResult {
   discoveryZero: boolean;
 }
 
-function points(key: MetricKey, rate: number): number {
-  const m = METRICS[key];
+function points(cfg: ScoringConfig, key: MetricKey, rate: number): number {
+  const m = cfg.metrics[key];
   return m.weight * Math.min(1, rate / m.fullAt);
 }
 
-function metric(key: MetricKey, k: number, n: number, pending = false): MetricResult {
+function metric(cfg: ScoringConfig, key: MetricKey, k: number, n: number, pending = false): MetricResult {
   const rate = n === 0 ? 0 : k / n;
   return {
     key,
@@ -61,13 +66,13 @@ function metric(key: MetricKey, k: number, n: number, pending = false): MetricRe
     n,
     rate,
     interval: wilson(k, n),
-    points: pending ? 0 : points(key, rate),
-    maxPoints: METRICS[key].weight,
+    points: pending ? 0 : points(cfg, key, rate),
+    maxPoints: cfg.metrics[key].weight,
     pending,
   };
 }
 
-function computePoint(input: ScoreInput): Record<MetricKey, MetricResult> {
+function computePoint(cfg: ScoringConfig, input: ScoreInput): Record<MetricKey, MetricResult> {
   const r = input.responses;
   const withCites = r.filter((x) => x.hasCitations);
   const decidable = (input.claims ?? []).filter((c) => c.verdict !== "unverifiable");
@@ -75,16 +80,21 @@ function computePoint(input: ScoreInput): Record<MetricKey, MetricResult> {
   const accuracyPending = input.claims === null || decidable.length < MEASUREMENT_SPEC.minAccuracyClaims;
   if (input.docsPassed < 0 || input.docsPassed > DOCS_CHECK_COUNT) throw new RangeError("docsPassed");
   return {
-    docs: metric("docs", input.docsPassed, DOCS_CHECK_COUNT),
-    discovery: metric("discovery", r.filter((x) => x.mentioned).length, r.length),
-    recommendation: metric("recommendation", r.filter((x) => x.recommended).length, r.length),
-    accuracy: metric("accuracy", correct, decidable.length, accuracyPending),
-    citation: metric("citation", withCites.filter((x) => x.citesOwnDomain).length, withCites.length),
+    docs: metric(cfg, "docs", input.docsPassed, DOCS_CHECK_COUNT),
+    discovery: metric(cfg, "discovery", r.filter((x) => x.mentioned).length, r.length),
+    recommendation: metric(cfg, "recommendation", r.filter((x) => x.recommended).length, r.length),
+    accuracy: metric(cfg, "accuracy", correct, decidable.length, accuracyPending),
+    citation: metric(cfg, "citation", withCites.filter((x) => x.citesOwnDomain).length, withCites.length),
   };
 }
 
+/** 총점 (100점 환산). 정확도 보류면 나머지 배점 합으로 나눠 100점으로 다시 나눈다. */
 function sum(m: Record<MetricKey, MetricResult>): number {
-  return (Object.keys(m) as MetricKey[]).reduce((s, k) => s + m[k].points, 0);
+  const keys = Object.keys(m) as MetricKey[];
+  const raw = keys.reduce((s, k) => s + m[k].points, 0);
+  const totalWeight = keys.reduce((s, k) => s + m[k].maxPoints, 0);
+  const activeWeight = keys.reduce((s, k) => s + (m[k].pending ? 0 : m[k].maxPoints), 0);
+  return activeWeight === 0 ? 0 : (raw * totalWeight) / activeWeight;
 }
 
 function percentile(sorted: number[], p: number): number {
@@ -97,8 +107,9 @@ function percentile(sorted: number[], p: number): number {
  * 총점 + 질문 단위(cluster) 부트스트랩 오차.
  * 같은 질문의 반복 응답은 서로 상관되므로 질문 단위로 복원추출한다 (판정기준 v2 2-3).
  */
-export function computeScore(input: ScoreInput, opts: { iterations?: number; seed?: number } = {}): ScoreResult {
-  const metrics = computePoint(input);
+export function computeScore(input: ScoreInput, opts: { iterations?: number; seed?: number; config?: ScoringConfig } = {}): ScoreResult {
+  const cfg = opts.config ?? DEFAULT_SCORING;
+  const metrics = computePoint(cfg, input);
   const total = sum(metrics);
   const iterations = opts.iterations ?? 1000;
   const rand = mulberry32(opts.seed ?? 42);
@@ -123,7 +134,7 @@ export function computeScore(input: ScoreInput, opts: { iterations?: number; see
       claimSample = [];
       for (let c = 0; c < claims.length; c++) claimSample.push(claims[Math.floor(rand() * claims.length)]!);
     }
-    totals.push(sum(computePoint({ docsPassed: input.docsPassed, responses: resampled, claims: claimSample })));
+    totals.push(sum(computePoint(cfg, { docsPassed: input.docsPassed, responses: resampled, claims: claimSample })));
   }
   totals.sort((a, b) => a - b);
   const ci = groups.length === 0 && claims === null ? { low: total, high: total } : {
@@ -133,7 +144,9 @@ export function computeScore(input: ScoreInput, opts: { iterations?: number; see
 
   return {
     specVersion: MEASUREMENT_SPEC.version,
+    scoringVersion: cfg.version,
     total,
+    accuracyUnverified: metrics.accuracy.pending,
     ci,
     metrics,
     sampleSize: input.responses.length,

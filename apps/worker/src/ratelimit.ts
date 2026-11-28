@@ -9,6 +9,7 @@ export const RATE_RULES = {
   recheckPerCompany: { limit: 3, windowSec: 3600 }, // 실행계획 P3-11: 회사당 1시간 3회
   accuracyPerCompany: { limit: 1, windowSec: 7 * 24 * 3600 }, // P3-12: 회사당 주 1회
   registerPerIp: { limit: 5, windowSec: 3600 },
+  siteVerifyPerDomain: { limit: 10, windowSec: 3600 },
 } as const satisfies Record<string, RateRule>;
 
 export async function hitRateLimit(db: D1Database, key: string, rule: RateRule, nowMs = Date.now()): Promise<{ allowed: boolean; remaining: number; retryAfterSec: number }> {

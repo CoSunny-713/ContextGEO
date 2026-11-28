@@ -7,3 +7,5 @@ export * from "./cost";
 export * from "./match";
 export * from "./judge";
 export * from "./observe";
+export * from "./scoring-config";
+export * from "./calibrate";

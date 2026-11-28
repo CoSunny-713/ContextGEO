@@ -25,13 +25,4 @@ export const MEASUREMENT_SPEC = {
 
 export type MetricKey = "docs" | "discovery" | "recommendation" | "accuracy" | "citation";
 
-/** 배점과 만점 기준 [임시값: 첫 실측 후 조정] */
-export const METRICS: Record<MetricKey, { weight: number; fullAt: number; label: string }> = {
-  docs: { weight: 10, fullAt: 1.0, label: "서류" },
-  discovery: { weight: 30, fullAt: 0.5, label: "발견도" },
-  recommendation: { weight: 20, fullAt: 0.4, label: "추천도" },
-  accuracy: { weight: 25, fullAt: 1.0, label: "정확도" },
-  citation: { weight: 15, fullAt: 0.3, label: "인용도" },
-};
-
 export const DOCS_CHECK_COUNT = 6;

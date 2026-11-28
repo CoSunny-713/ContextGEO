@@ -7,9 +7,11 @@
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
     "build": "pnpm --filter @geo/web build && pnpm --filter @geo/worker build",
-    "lint": "node scripts/lint-sql.mjs && node scripts/check-licenses.mjs"
+    "lint": "node scripts/lint-sql.mjs && node scripts/check-licenses.mjs",
+    "calibrate:pilot": "tsx scripts/calibrate-pilot.ts"
   },
   "devDependencies": {
+    "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^3.2.7"
   }
