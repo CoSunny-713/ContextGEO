@@ -22,14 +22,14 @@ const score = (accPending: boolean): Score => ({
 });
 
 describe("advice", () => {
-  it("서류 1항목 점수: 정확도 확인 1.7, 미확인 2.2", () => {
+  it("기본기 1항목 점수: 정확도 확인 1.7, 미확인 2.2", () => {
     expect(docsItemPoints(false)).toBe(1.7);
     expect(docsItemPoints(true)).toBe(2.2);
   });
   it("즉시 올릴 수 있는 점수는 6번(외부 등재) 제외", () => {
     expect(immediateGain(score(false), screening)).toBe(3.3);
   });
-  it("할 일: 서류 실패 2개는 즉시, 오정보는 이번 주, 외부 언급은 다음 월요일", () => {
+  it("할 일: 기본기 실패 2개는 즉시, 오정보는 이번 주, 외부 언급은 다음 월요일", () => {
     expect(tasks(score(false), screening).map((t) => t.when)).toEqual(["즉시 반영", "즉시 반영", "이번 주 1회", "몇 주 이상"]);
   });
   it("정확도 미확인이면 오정보 할 일 없음, 원인에 '미확인'", () => {
@@ -47,7 +47,7 @@ describe("advice", () => {
     expect(t.evidence).toBe("이번 주 AI가 가장 많이 인용한 곳: review.kr(답변 9개)");
     expect(t.basis?.strength).toBe("A");
   });
-  it("서류 기록이 없어도 깨지지 않음", () => {
-    expect(tasks(null, null).map((t) => t.title)).toEqual(["서류 전형 먼저 받기", "AI가 읽는 사이트에 소개되기"]);
+  it("기본기 기록이 없어도 깨지지 않음", () => {
+    expect(tasks(null, null).map((t) => t.title)).toEqual(["기본기 점검 먼저 받기", "AI가 읽는 사이트에 소개되기"]);
   });
 });

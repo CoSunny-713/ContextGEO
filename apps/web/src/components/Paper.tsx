@@ -11,42 +11,6 @@ export function DocHead({ left, right }: { left: ReactNode; right?: ReactNode })
   );
 }
 
-/** 점(값)과 선(범위), 점선(기준). 0~100 스케일. */
-export function RangeBar({ low, high, value, mark, label }: { low: number; high: number; value: number; mark?: number; label: string }) {
-  const c = (x: number) => Math.max(0, Math.min(100, x));
-  return (
-    <div className="rng" role="img" aria-label={label}>
-      <i style={{ left: `${c(low)}%`, width: `${c(high) - c(low)}%` }} />
-      <b style={{ left: `${c(value)}%` }} />
-      {mark !== undefined && <s style={{ left: `${c(mark)}%` }} />}
-    </div>
-  );
-}
-
-export const BANDS = [
-  { name: "인턴", min: 0 },
-  { name: "사원", min: 20 },
-  { name: "대리", min: 35 },
-  { name: "과장", min: 50 },
-  { name: "부장", min: 65 },
-  { name: "사장", min: 80 },
-];
-
-export function Bands({ current }: { current?: string }) {
-  return (
-    <div className="bands" aria-hidden="true">
-      {BANDS.map((b, i) => {
-        const w = (BANDS[i + 1]?.min ?? 100) - b.min;
-        return (
-          <span key={b.name} style={{ width: `${w}%` }} className={b.name === current ? "on" : undefined}>
-            {b.name}
-          </span>
-        );
-      })}
-    </div>
-  );
-}
-
 export function CheckRow({ check, gain }: { check: Check; gain?: string }) {
   const mark = check.status === "pass" ? "○" : check.status === "fail" ? "✕" : "－";
   const cls = check.status === "pass" ? "o" : check.status === "fail" ? "x" : "u";
@@ -64,17 +28,14 @@ export function CheckRow({ check, gain }: { check: Check; gain?: string }) {
   );
 }
 
-export function Seal({ top, bottom }: { top: string; bottom: string }) {
+/** 도장: 인주색, 위 글자는 직급(Noto Serif KR), 아래 "AI 판정" */
+export function Seal({ top, bottom = "AI 판정", anim = false, inline = false }: { top: string; bottom?: string; anim?: boolean; inline?: boolean }) {
   return (
-    <svg className="seal" viewBox="0 0 100 100" aria-hidden="true">
+    <svg className={`seal${anim ? " anim" : ""}${inline ? " inline" : ""}`} viewBox="0 0 100 100" aria-hidden="true">
       <circle cx="50" cy="50" r="44" fill="none" stroke="#b02a17" strokeWidth="5" />
       <circle cx="50" cy="50" r="37" fill="none" stroke="#b02a17" strokeWidth="1.5" />
-      <text x="50" y="47" textAnchor="middle" fontFamily="Noto Serif KR, serif" fontWeight="900" fontSize={top.length > 2 ? 17 : 20} fill="#b02a17">
-        {top}
-      </text>
-      <text x="50" y="68" textAnchor="middle" fontFamily="Pretendard Variable, sans-serif" fontWeight="700" fontSize="11" fill="#b02a17">
-        {bottom}
-      </text>
+      <text x="50" y="48" textAnchor="middle" fontFamily="'Noto Serif KR', serif" fontWeight="900" fontSize={top.length > 2 ? 17 : 21} fill="#b02a17">{top}</text>
+      <text x="50" y="68" textAnchor="middle" fontFamily="'Pretendard Variable', sans-serif" fontWeight="700" fontSize="11" fill="#b02a17">{bottom}</text>
     </svg>
   );
 }

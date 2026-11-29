@@ -1,77 +1,165 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, explainError, type Screening } from "../api";
-import { CheckRow, DocHead } from "../components/Paper";
+import { Breakable, Character, initialOf } from "../components/Character";
 import { Turnstile } from "../components/Turnstile";
-import { docsItemPoints } from "../lib/advice";
+import { openingSeen, pickOpening, type Opening } from "../lib/openings";
+import { revealStore } from "../lib/reveal";
 import { Link, navigate } from "../router";
 
-type Phase = "idle" | "reading" | "done";
+/**
+ * 첫 화면 = 어두운 오프닝 장면 (예상도 오프닝 1·2·3).
+ * 누가 AI한테 추천을 묻고, 답에 다른 회사 이름만 하나씩 뜬 뒤, 빈 줄이 우리 회사 입력칸이 된다.
+ * 장면은 첫 방문에만 재생(건너뛰기 항상 있음), 다시 오면 입력칸부터.
+ */
+const reduced = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 export function Home() {
+  const [opening] = useState<Opening>(() => pickOpening(window.location.search));
+  const Q = opening.question;
+  const skipScene = openingSeen.get() || reduced();
+  const [n, setN] = useState(skipScene ? Q.length : 0);
+  const [k, setK] = useState(skipScene ? 4 : 0);
+  const timer = useRef<number | undefined>(undefined);
+
+  const play = useCallback(() => {
+    window.clearTimeout(timer.current);
+    if (reduced()) { setN(Q.length); setK(4); return; }
+    setN(0);
+    setK(0);
+    let i = 0;
+    const step = (s: number) => {
+      setK(s);
+      if (s < 4) timer.current = window.setTimeout(() => step(s + 1), s === 3 ? 700 : 450);
+      else openingSeen.set();
+    };
+    const type = () => {
+      i += 1;
+      setN(i);
+      timer.current = i < Q.length ? window.setTimeout(type, 80) : window.setTimeout(() => step(1), 500);
+    };
+    timer.current = window.setTimeout(type, 400);
+  }, [Q]);
+
+  useEffect(() => {
+    if (!skipScene) play();
+    return () => window.clearTimeout(timer.current);
+  }, [play, skipScene]);
+
+  const skip = () => {
+    window.clearTimeout(timer.current);
+    setN(Q.length);
+    setK(4);
+    openingSeen.set();
+  };
+
+  // 입력·판정
   const [domain, setDomain] = useState("");
   const [token, setToken] = useState("");
   const [resetKey, setResetKey] = useState(0);
-  const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<Screening | null>(null);
+  const [judging, setJudging] = useState<{ domain: string; started: number; result: Screening | null } | null>(null);
   const onToken = useCallback((t: string) => setToken(t), []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    setPhase("reading");
+    const shown = domain.trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+    setJudging({ domain: shown, started: Date.now(), result: null });
     try {
-      setResult(await api.screen(domain, token));
-      setPhase("done");
+      const result = await api.screen(domain, token);
+      setJudging({ domain: result.domain, started: Date.now(), result });
     } catch (err) {
       setError(explainError(err));
-      setPhase("idle");
+      setJudging(null);
     } finally {
       setToken("");
-      setResetKey((k) => k + 1); // Turnstile 토큰은 1회용
+      setResetKey((x) => x + 1); // Turnstile 토큰은 1회용
     }
   }
 
+  if (judging) return <Judging domain={judging.domain} result={judging.result} />;
+
   return (
-    <>
-      <DocHead left="신규 평가 신청" right="무료" />
-      <h1 className="t1">AI는 우리 회사를<br />몇 번이나 추천할까</h1>
-      <p className="sub">도메인을 넣으면 서류 전형(사이트 점검 6항목)을 바로 합니다. AI 호출은 하지 않습니다.</p>
-      <form onSubmit={submit}>
-        <label className="field" htmlFor="domain">회사 도메인</label>
-        <input className="inp" id="domain" value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="example.com" inputMode="url" autoComplete="url" required />
-        <Turnstile onToken={onToken} resetKey={resetKey} />
-        <button className="btn" disabled={phase === "reading"}>{phase === "reading" ? "사이트 읽는 중…" : "서류 전형 받기"}</button>
-      </form>
-      {phase === "reading" && (
-        <ol className="steps" aria-live="polite">
-          <li data-state="current">사이트 읽기 (최대 5초)</li>
-          <li>서류 전형 6항목</li>
-        </ol>
-      )}
-      {error && <p className="alert" role="alert">{error}</p>}
-      {result && <PaperResult result={result} />}
-      <p className="small" style={{ marginTop: 16 }}>
-        AI 평가는 Claude API 기준 측정이라 실제 앱 화면과 다를 수 있습니다. <Link to="/method">측정 방법</Link>
-      </p>
-    </>
+    <div className="night">
+      <div className="wrap">
+        <header>
+          <span className="logo">Context GEO</span>
+          {k < 4 ? <button type="button" className="skip" onClick={skip}>건너뛰기</button> : <button type="button" className="ghost" onClick={play}>다시 보기</button>}
+        </header>
+        <div className="scene">
+          <div className="lbl">누가 AI한테 물었어요</div>
+          <div className="q" aria-live="off">{Q.slice(0, n)}{k < 4 && <span className="caret" aria-hidden="true" />}</div>
+          <div className="answers">
+            {k >= 1 && <div className="lbl">AI의 대답</div>}
+            {opening.names.map((name, i) => (k >= i + 1 ? <div className="name" key={name}>{name}</div> : null))}
+          </div>
+          {k >= 4 && (
+            <form className="ask" onSubmit={submit}>
+              <label className="visually-hidden" htmlFor="domain">우리 회사 링크</label>
+              <input className="big-inp" id="domain" value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="우리 회사는요?" inputMode="url" autoComplete="url" autoCapitalize="none" spellCheck={false} required />
+              <Turnstile onToken={onToken} resetKey={resetKey} theme="dark" />
+              <button className="pill" type="submit">내 직급 보기</button>
+              {error && <p className="alert" role="alert">{error}</p>}
+              <p className="hint">인턴일까, 사장일까. 링크만 넣으면 사이트 기본기 6가지와 최근 AI 답변을 확인해요. 무료.</p>
+            </form>
+          )}
+        </div>
+        <div className="foot">
+          <span>화면 속 회사는 지어낸 예시예요 · Claude API로 측정</span>
+          <Link to="/method">측정 방법</Link>
+          <Link to="/privacy">개인정보 처리방침</Link>
+        </div>
+      </div>
+    </div>
   );
 }
 
-function PaperResult({ result }: { result: Screening }) {
-  const per = docsItemPoints(true);
+/** 예상도 "링크 직후: 직급 판정 중". 결과를 바로 주지 않고 한 박자 쉰다. 단계는 실제 요청 하나가 끝나야 모두 '끝'. */
+function Judging({ domain, result }: { domain: string; result: Screening | null }) {
+  const [t, setT] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const id = window.setInterval(() => setT(Date.now() - start), 200);
+    return () => window.clearInterval(id);
+  }, []);
+  const done = result !== null;
+  const steps = [
+    { label: "사이트 훑어보기", at: 0 },
+    { label: "기본기 6가지 확인", at: 700 },
+    { label: "최근 AI 답변에서 찾기", at: 1400 },
+  ];
+  const ready = done && t >= 2100;
+  const current = ready ? 3 : steps.filter((s) => t >= s.at).length - 1;
+  const reveal = () => {
+    revealStore.mark(domain);
+    navigate(`/c/${encodeURIComponent(domain)}`);
+  };
   return (
-    <section aria-labelledby="paper-title">
-      <h2 className="t2" id="paper-title">서류 {result.passed}/6 통과</h2>
-      <p className="sub">
-        {result.domain} · AI 호출 없이 사이트만 읽었습니다{result.cached ? " (오늘 검사한 결과)" : ""}. 못 넘은 항목은 고치고 다시 검사하면 바로 반영됩니다.
-      </p>
-      {result.checks.map((c) => <CheckRow key={c.id} check={c} gain={c.id === "listed_on_cited_sites" ? undefined : `+${per.toFixed(1)}점`} />)}
-      <p className="small" style={{ marginTop: 12 }}>
-        llms.txt 같은 별도 파일은 필요 없습니다. Google은 AI 기능 노출에 추가 요건이 없다고 밝혔습니다.
-      </p>
-      <button className="btn" type="button" onClick={() => navigate(`/c/${encodeURIComponent(result.domain)}`)}>AI 평가 결과 보기</button>
-      <button className="btn line" type="button" onClick={() => navigate(`/claim?domain=${encodeURIComponent(result.domain)}`)}>우리 회사로 등록하고 매주 평가 받기</button>
-    </section>
+    <div className="sheet">
+      <header className="masthead"><Link to="/" className="logo">Context GEO</Link></header>
+      <main>
+        <div className="card-box">
+          <div className="avatar"><Character rank="intern" initial={initialOf(domain)} hidden label={`아직 직급이 가려진 ${domain}`} /></div>
+          <div className="kv">
+            <div><span className="k">이름</span><span className="v"><Breakable text={domain} /></span></div>
+            <div><span className="k">직급</span><span className="v brand">?</span></div>
+          </div>
+        </div>
+        <div className="stack-sm">
+          <h1 className="t1">{`${domain}의\n직급은…`}</h1>
+          <p className="sub" aria-live="polite">{ready ? "판정이 끝났어요." : "사이트와 최근 AI 답변을 확인하고 있어요."}</p>
+        </div>
+        <div className="line-list">
+          {steps.map((s, i) => (
+            <div className="step" key={s.label} data-state={i < current || ready ? "done" : i === current ? "current" : "next"}>
+              <span>{s.label}</span>
+              <em>{i < current || ready ? "끝" : i === current ? "하는 중" : ""}</em>
+            </div>
+          ))}
+          <div className="step" data-state={ready ? "current" : "next"}><span>직급 공개</span><em>{ready ? "준비됨" : ""}</em></div>
+        </div>
+        <button className="btn brand" type="button" disabled={!ready} onClick={reveal}>직급 보기</button>
+      </main>
+    </div>
   );
 }

@@ -25,7 +25,7 @@ function loadScript(): Promise<void> {
   return scriptPromise;
 }
 
-export function Turnstile({ onToken, resetKey }: { onToken: (t: string) => void; resetKey?: number }) {
+export function Turnstile({ onToken, resetKey, theme = "light" }: { onToken: (t: string) => void; resetKey?: number; theme?: "light" | "dark" }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!SITE_KEY || !ref.current) return;
@@ -33,13 +33,13 @@ export function Turnstile({ onToken, resetKey }: { onToken: (t: string) => void;
     let alive = true;
     loadScript().then(() => {
       if (!alive || !ref.current || !window.turnstile) return;
-      id = window.turnstile.render(ref.current, { sitekey: SITE_KEY, language: "ko", theme: "light", callback: onToken, "expired-callback": () => onToken("") });
+      id = window.turnstile.render(ref.current, { sitekey: SITE_KEY, language: "ko", theme, callback: onToken, "expired-callback": () => onToken("") });
     }).catch(() => onToken(""));
     return () => {
       alive = false;
       if (id && window.turnstile) window.turnstile.remove(id);
     };
-  }, [onToken, resetKey]);
-  if (!SITE_KEY) return <p className="notice">봇 확인(Turnstile) 준비 중입니다. 사이트 키를 등록하면 이 자리에 확인 상자가 나옵니다.</p>;
-  return <div ref={ref} style={{ marginTop: 12, minHeight: 65 }} />;
+  }, [onToken, resetKey, theme]);
+  if (!SITE_KEY) return <p className="notice">봇 확인(Turnstile) 준비 중이에요. 사이트 키를 등록하면 이 자리에 확인 상자가 나와요.</p>;
+  return <div ref={ref} style={{ minHeight: 65 }} />;
 }

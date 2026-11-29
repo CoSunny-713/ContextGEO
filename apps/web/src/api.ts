@@ -2,7 +2,11 @@
 export type CheckStatus = "pass" | "fail" | "unknown";
 export type CheckId = "robots_ai_bots" | "indexable" | "text_basics" | "numbers" | "sources" | "listed_on_cited_sites";
 export interface Check { id: CheckId; status: CheckStatus; detail: string }
-export interface Screening { domain: string; passed: number; checks: Check[]; fetchError?: string; cached?: boolean }
+export interface Provisional { total: number; rank: string; rankName: string; docsPassed: number }
+export interface AiSearch { checked: number; mentioned: number }
+export interface Screening { domain: string; passed: number; checks: Check[]; fetchError?: string; cached?: boolean; provisional?: Provisional; aiSearch?: AiSearch }
+export interface HistoryPoint { date: string; total: number; rank: string; discovery: { k: number; n: number }; docs: number }
+export interface WeekCount { date: string; k: number; n: number }
 
 export interface Metric { key: string; k: number; n: number; rate: number; interval: { low: number; high: number }; points: number; maxPoints: number; pending: boolean }
 export type MetricKey = "docs" | "discovery" | "recommendation" | "accuracy" | "citation";
@@ -45,6 +49,11 @@ export interface Report {
   insights?: Insights | null;
   ladder?: { brand: BrandStage | null; usecaseEnabled: boolean };
   screening: Screening | null;
+  provisional?: Provisional;
+  aiSearch?: AiSearch;
+  history?: HistoryPoint[];
+  weekAgo?: HistoryPoint | null;
+  weekly?: { thisWeek: WeekCount | null; lastWeek: WeekCount | null } | null;
   label?: string;
 }
 

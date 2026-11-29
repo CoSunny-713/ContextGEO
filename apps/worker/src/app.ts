@@ -8,7 +8,7 @@ import { injectMeta, reportMeta } from "./og";
 import { MailNotConfigured, type MailSender } from "./mail";
 import { hitRateLimit, RATE_RULES } from "./ratelimit";
 import { runScreening } from "./screening";
-import { categoryCitedSnippets, identityOf, rescoreCategory, rescoreCompany } from "./scoring";
+import { categoryCitedSnippets, identityOf, provisionalScore, rescoreCategory, rescoreCompany, scoreHistory, searchStoredAnswers, weeklyMentions } from "./scoring";
 import { verifyTurnstile } from "./turnstile";
 import { siteHasToken, VERIFY_FILE_PATH, VERIFY_META_NAME } from "./siteverify";
 import type { RunRequest } from "./engine";
@@ -121,14 +121,14 @@ export function createApp(deps: AppDeps) {
     const cached = await c.env.DB.prepare("SELECT passed, results_json, created_at FROM screenings WHERE domain = ? ORDER BY id DESC LIMIT 1")
       .bind(d.domain).first<{ passed: number; results_json: string; created_at: string }>();
     if (cached && now() - Date.parse(`${cached.created_at}Z`) < SCREEN_CACHE_MS) {
-      return c.json({ domain: d.domain, cached: true, ...JSON.parse(cached.results_json) });
+      return c.json({ domain: d.domain, cached: true, ...JSON.parse(cached.results_json), provisional: provisionalScore(cached.passed), aiSearch: await searchStoredAnswers(c.env.DB, d.domain) });
     }
     const company = await c.env.DB.prepare("SELECT id, domain, name, aliases_json, category_id, verified_at FROM companies WHERE domain = ?")
       .bind(d.domain).first<{ id: number; domain: string; name: string; aliases_json: string; category_id: number | null; verified_at: string | null }>();
     const who = company ? identityOf(company) : { name: d.domain.split(".")[0]!, aliases: [], domain: d.domain };
     const result = await runScreening(who, await categoryCitedSnippets(c.env.DB, company?.category_id ?? null), deps.fetcher);
     await c.env.DB.prepare("INSERT INTO screenings (domain, passed, results_json) VALUES (?, ?, ?)").bind(d.domain, result.passed, JSON.stringify(result)).run();
-    return c.json({ cached: false, ...result });
+    return c.json({ cached: false, ...result, provisional: provisionalScore(result.passed), aiSearch: await searchStoredAnswers(c.env.DB, d.domain) });
   });
 
   /** 회사 등록 → 같은 도메인 이메일로 매직 링크 */
@@ -354,7 +354,9 @@ export function createApp(deps: AppDeps) {
     const screening = await c.env.DB.prepare("SELECT results_json, created_at FROM screenings WHERE domain = ? ORDER BY id DESC LIMIT 1")
       .bind(d.domain).first<{ results_json: string; created_at: string }>();
     if (!co) {
-      return screening ? c.json({ domain: d.domain, registered: false, screening: JSON.parse(screening.results_json) }) : c.json({ error: "not_found" }, 404);
+      if (!screening) return c.json({ error: "not_found" }, 404);
+      const sc = JSON.parse(screening.results_json) as { passed: number };
+      return c.json({ domain: d.domain, registered: false, screening: sc, provisional: provisionalScore(sc.passed), aiSearch: await searchStoredAnswers(c.env.DB, d.domain), checkedAt: screening.created_at });
     }
     const who = identityOf(co);
     const cat = co.category_id === null ? null : await c.env.DB.prepare("SELECT slug, name FROM categories WHERE id = ?").bind(co.category_id).first<{ slug: string; name: string }>();
@@ -428,6 +430,8 @@ export function createApp(deps: AppDeps) {
       } : null,
       prompts,
       insights: run ? categoryInsights(insightRows, who) : null,
+      ...(await scoreHistory(c.env.DB, co.id, now())),
+      weekly: co.category_id === null ? null : await weeklyMentions(c.env.DB, co.category_id, who),
       ladder: { brand, usecaseEnabled: DEFAULT_TIER_PLAN.tiers.usecase.enabled },
       answers: answers.slice(0, 20),
       screening: screening ? JSON.parse(screening.results_json) : null,

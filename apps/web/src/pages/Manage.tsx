@@ -43,13 +43,13 @@ export function Manage() {
       <h1 className="t1">{domain}</h1>
       <p className="sub">이 브라우저에 관리 권한이 저장되어 있습니다. 공용 컴퓨터라면 다 쓴 뒤 삭제하세요.</p>
 
-      <h2 className="t2">서류 다시 검사</h2>
+      <h2 className="t2">기본기 다시 확인</h2>
       <p className="small">사이트를 고친 뒤 누르면 바로 다시 읽습니다. AI 호출 없음, 1시간에 3번까지.</p>
       <button className="btn" type="button" disabled={busy !== null} onClick={() => act("recheck", async () => {
         const r = await api.recheckDocs(token);
         setScreening(r.screening);
-        return `서류 ${r.screening.passed}/6${r.total !== null ? ` · 총점 ${r.total.toFixed(1)}점` : ""}`;
-      })}>{busy === "recheck" ? "사이트 읽는 중…" : "고쳤어요, 서류 다시 검사"}</button>
+        return `기본기 ${r.screening.passed}/6${r.total !== null ? ` · 총점 ${r.total.toFixed(1)}점` : ""}`;
+      })}>{busy === "recheck" ? "사이트 읽는 중…" : "고쳤어요, 기본기 다시 확인"}</button>
       {screening && screening.checks.map((c) => <CheckRow key={c.id} check={c} />)}
 
       <h2 className="t2">정확도 정답 등록</h2>
@@ -74,7 +74,7 @@ export function Manage() {
       {error && <p className="alert" role="alert">{error}</p>}
 
       <h2 className="t2">삭제</h2>
-      <p className="small">회사 정보, 이메일, 점수, 서류 기록을 모두 지웁니다. 되돌릴 수 없습니다.</p>
+      <p className="small">회사 정보, 이메일, 점수, 기본기 기록을 모두 지웁니다. 되돌릴 수 없습니다.</p>
       {!confirmDelete ? (
         <button className="btn danger" type="button" onClick={() => setConfirmDelete(true)}>내 회사 정보 전부 삭제</button>
       ) : (

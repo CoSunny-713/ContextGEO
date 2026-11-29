@@ -103,7 +103,7 @@ export function Claim() {
     <>
       <DocHead left="회사 등록" right="소유 확인" />
       <h1 className="t1">우리 회사로 등록</h1>
-      <p className="sub">등록하면 매주 AI 답변에서 회사를 찾아 점수를 매깁니다. 소유를 확인하면 서류 다시 검사와 정확도 판정을 쓸 수 있습니다.</p>
+      <p className="sub">등록하면 매주 AI 답변에서 회사를 찾아 점수를 매깁니다. 소유를 확인하면 기본기 다시 확인와 정확도 판정을 쓸 수 있습니다.</p>
       <form onSubmit={submit}>
         <label className="field" htmlFor="c-domain">회사 도메인</label>
         <input className="inp" id="c-domain" value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="example.com" required />

@@ -11,7 +11,6 @@ function route(path: string) {
   const c = /^\/c\/([^/]+)\/?$/.exec(path);
   if (c) return <Report domain={decodeURIComponent(c[1]!)} />;
   switch (path) {
-    case "/": return <Home />;
     case "/claim": return <Claim />;
     case "/verify": return <Verify />;
     case "/manage": return <Manage />;
@@ -23,6 +22,7 @@ function route(path: string) {
 
 export function App() {
   const path = usePath();
+  if (path === "/") return <Home />; // 어두운 오프닝은 자체 머리·꼬리를 씀
   return (
     <div className="sheet">
       <header className="masthead">

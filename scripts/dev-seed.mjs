@@ -33,6 +33,18 @@ for (let p = 1; p <= 5; p++) {
     id++;
   }
 }
+// 재방문 화면용: 지난주 측정(run 0)과 지난 점수 기록 3개. 모두 지어낸 값.
+out.push(`INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (0, 1, 'category', 'weekly', 'v3.0', 'claude-haiku-5-5', 'done', datetime('now', '-7 days'));`);
+for (let p = 1; p <= 5; p++) {
+  for (let r = 1; r <= 4; r++) {
+    const text = (p + r) % 4 === 0 ? "회의록 서비스로는 플랜에이노트와 샘플노트가 있습니다." : "회의록 서비스로는 플랜에이노트, 캘린더리를 추천합니다.";
+    out.push(`INSERT INTO responses (id, run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd) VALUES (${100 + id}, 0, ${p}, ${r}, ${q(prompts[p - 1])}, 'claude-haiku-5-5', 'end_turn', ${q(text)}, '[]', '{}', 0);`);
+    id++;
+  }
+}
+[[21, 8.4, 2, 3], [14, 11.2, 3, 3], [7, 15.8, 4, 4]].forEach(([d, total, k, docs]) => {
+  out.push(`INSERT INTO scores (company_id, spec_version, total, ci_low, ci_high, rank, sample_size, metrics_json, computed_at) VALUES (1, 'v3.0', ${total}, ${total - 4}, ${total + 4}, 'intern', 20, ${q(JSON.stringify({ discovery: { k, n: 20 }, docs: { k: docs } }))}, datetime('now', '-${d} days'));`);
+});
 const screening = { domain: "samplenote.example.com", passed: 4, checks: [
   { id: "robots_ai_bots", status: "pass", detail: "AI 검색 봇을 막지 않음" },
   { id: "indexable", status: "pass", detail: "noindex/nosnippet 없음" },

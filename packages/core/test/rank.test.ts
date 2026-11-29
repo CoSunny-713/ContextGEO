@@ -46,9 +46,9 @@ describe("기타 표시", () => {
     expect(pointsToPromotion("assistant_manager", 48)).toBe(2);
     expect(pointsToPromotion("ceo", 90)).toBeNull();
   });
-  it("발견 0% → 서류 전형 문구", () => {
-    expect(displayTitle({ discoveryZero: true, docsPassed: 4, rank: "intern" })).toBe("서류 전형 중 · 4/6");
-    expect(displayTitle({ discoveryZero: true, docsPassed: 6, rank: "intern" })).toBe("서류 합격 · 인턴 발령 대기");
+  it("발견 0%여도 직급 이름 (2026-11-29 예상도)", () => {
+    expect(displayTitle({ discoveryZero: true, docsPassed: 4, rank: "intern" })).toBe("인턴");
+    expect(displayTitle({ discoveryZero: true, docsPassed: 6, rank: "intern" })).toBe("인턴");
     expect(displayTitle({ discoveryZero: false, docsPassed: 4, rank: "manager" })).toBe("과장");
   });
   it("별명: 가장 높은 백분위, 승진 과제: 가장 낮은 것", () => {

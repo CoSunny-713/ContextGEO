@@ -196,7 +196,7 @@ describe("공개 점수 (P3-8)", () => {
     const a = (await (await t.call("GET", "/api/companies/newco.kr/score")).json()) as { name: string | null; label: string; title: string };
     expect(a.name).toBeNull();
     expect(a.label).toContain("API 기준");
-    expect(a.title).toMatch(/^서류 전형 중/);
+    expect(a.title).toBe("인턴");
     await registerAndVerify();
     const b = (await (await t.call("GET", "/api/companies/newco.kr/score")).json()) as { name: string | null };
     expect(b.name).toBe("뉴코");
@@ -257,6 +257,36 @@ describe("리포트·카테고리", () => {
     expect(rep.insights.citedSites).toEqual([{ host: "review.kr", count: 2, ours: false }, { host: "newco.kr", count: 1, ours: true }]);
     expect(rep.insights.quote?.sentence).toBe("뉴코는 한국어 요약이 좋습니다.");
     expect(rep.ladder).toEqual({ brand: null, usecaseEnabled: false });
+  });
+  it("등록 전 도메인: 기본기만으로 임시 직급 + 저장된 AI 답변에서 도메인 찾기 (AI 호출 0)", async () => {
+    const db = t.d1;
+    await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v3.0', 'm', 'done', datetime('now'))").run();
+    await db.prepare("INSERT INTO responses (id, run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd) VALUES (1, 1, 1, 1, 'q', 'm', 'end_turn', 'Otherco 추천', '[]', '{}', 0), (2, 1, 1, 2, 'q', 'm', 'end_turn', '없음', '[{\"url\":\"https://otherco.kr/a\"}]', '{}', 0)").run();
+    const r = (await (await t.call("POST", "/api/screen", { domain: "otherco.kr", turnstileToken: t.token() })).json()) as { provisional: { rankName: string; docsPassed: number }; aiSearch: { checked: number; mentioned: number } };
+    expect(r.provisional.rankName).toBe("인턴");
+    expect(r.aiSearch).toEqual({ checked: 2, mentioned: 2 });
+    const rep = (await (await t.call("GET", "/api/companies/otherco.kr/report")).json()) as { registered: boolean; provisional: { docsPassed: number } };
+    expect(rep.registered).toBe(false);
+    expect(rep.provisional.docsPassed).toBe(r.provisional.docsPassed);
+  });
+  it("점수 기록·지난주 대비: 날짜별 마지막 값, 7일 전 점수, 이번 주/지난주 등장 수", async () => {
+    const db = t.d1;
+    const ins = (date: string, total: number, k: number) => db.prepare("INSERT INTO scores (company_id, total, ci_low, ci_high, rank, badge, sample_size, metrics_json, spec_version, computed_at) VALUES (2, ?, 0, 0, 'intern', NULL, 20, ?, 'v3.0', ?)")
+      .bind(total, JSON.stringify({ discovery: { k, n: 20 }, docs: { k: 4 }, accuracy: { pending: true } }), date).run();
+    const today = new Date().toISOString().slice(0, 10);
+    const old = new Date(Date.now() - 8 * 86400_000).toISOString().slice(0, 10);
+    await ins(`${old} 03:00:00`, 6.7, 0);
+    await ins(`${today} 03:00:00`, 10, 1);
+    await ins(`${today} 04:00:00`, 13, 2);
+    await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v3.0', 'm', 'done', ?), (2, 1, 'category', 'weekly', 'v3.0', 'm', 'done', ?)").bind(`${old} 03:00:00`, `${today} 03:00:00`).run();
+    await db.prepare("INSERT INTO responses (id, run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd) VALUES (1, 1, 1, 1, 'q', 'm', 'end_turn', '없음', '[]', '{}', 0), (2, 2, 1, 1, 'q', 'm', 'end_turn', '뉴코 추천', '[]', '{}', 0), (3, 2, 1, 2, 'q', 'm', 'end_turn', '뉴코', '[]', '{}', 0)").run();
+    const rep = (await (await t.call("GET", "/api/companies/newco.kr/report")).json()) as {
+      history: Array<{ date: string; total: number }>; weekAgo: { total: number } | null; weekly: { thisWeek: { k: number; n: number }; lastWeek: { k: number; n: number } };
+    };
+    expect(rep.history.map((h) => h.total)).toEqual([6.7, 13]);
+    expect(rep.weekAgo?.total).toBe(6.7);
+    expect(rep.weekly.thisWeek).toMatchObject({ k: 2, n: 2 });
+    expect(rep.weekly.lastWeek).toMatchObject({ k: 0, n: 1 });
   });
 });
 
