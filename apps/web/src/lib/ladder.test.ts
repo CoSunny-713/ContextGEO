@@ -13,7 +13,7 @@ describe("ladderSteps", () => {
   it("이름은 알고 사실이 하나 틀리면 2칸", () => {
     const r: Report = { ...base, ladder: { usecaseEnabled: false, brand: { measuredAt: "", responses: 3, ownDomainCited: 2, claims: { correct: 2, total: 3 } } } };
     const { steps, focus } = ladderSteps(r);
-    expect(steps[1]!.status).toBe("사실 3개 중 2개 정확");
+    expect(steps[1]!.status).toBe("AI가 틀리게 말한 것 1건 (사실 3개 중)");
     expect(focus).toBe(2);
   });
   it("등록 전 도메인은 '등록하면 측정해요'", () => {

@@ -100,7 +100,7 @@ export async function categoryCitedSnippets(db: D1Database, categoryId: number |
   return results.flatMap((r) => JSON.parse(r.citations_json) as Array<{ url: string; title?: string; citedText?: string }>);
 }
 
-/** 등록 전 도메인의 임시 직급: 기본기(사이트 점검)만으로 계산. AI 지표는 0으로 두고 정확도 미확인 환산 규칙 그대로. */
+/** 등록 전 도메인의 임시 직급: 기본기(사이트 점검)만으로 계산. AI 지표는 0 (정확도는 총점 제외). */
 export function provisionalScore(docsPassed: number) {
   const r = computeScore({ docsPassed, responses: [], claims: null }, { iterations: 1 });
   const rank = rankForScore(r.total);

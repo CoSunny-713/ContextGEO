@@ -1,3 +1,4 @@
+import { DEFAULT_SCORING } from "@geo/core/src/scoring-config";
 import type { Check, CheckId, Insights, Score, Screening } from "../api";
 
 /**
@@ -20,10 +21,11 @@ export function checkTitle(c: Check): string {
   return `${l.pass.replace(/ 있음$| 허용$| 않음$| 등장$/, "")} — 확인 불가`;
 }
 
-/** 기본기 1항목이 총점에서 몇 점인가 (정확도 미확인이면 100/75 환산). 소수 첫째 자리. */
-export function docsItemPoints(accuracyUnverified: boolean): number {
-  const raw = 10 / 6;
-  return Math.round(raw * (accuracyUnverified ? 100 / 75 : 1) * 10) / 10;
+const DOCS_ITEM = DEFAULT_SCORING.metrics.docs.weight / 6;
+
+/** 기본기 1항목이 총점에서 몇 점인가. 소수 첫째 자리. (배점 s2부터 정확도와 무관) */
+export function docsItemPoints(): number {
+  return Math.round(DOCS_ITEM * 10) / 10;
 }
 
 /** 근거 강도: A 대규모 데이터·규칙 / B 업체 사례(통제군 없음) / C 추론. 출처는 planning/0퍼센트리스크 문서 3장. */
@@ -47,7 +49,7 @@ const CHECK_BASIS: Partial<Record<CheckId, Basis>> = {
  * 문구 강화(수치·인용)는 검색에 잡힌 뒤에만 의미가 있어, AI 답변에 아직 안 나온 회사에선 뒤로 보낸다.
  */
 export function tasks(score: Score | null | undefined, screening: Screening | null, insights?: Insights | null): Task[] {
-  const per = docsItemPoints(score?.accuracyUnverified ?? true);
+  const per = docsItemPoints();
   const unseen = !score || score.metrics.discovery.k === 0;
   const first: Task[] = [];
   const late: Task[] = [];
@@ -84,8 +86,8 @@ export function tasks(score: Score | null | undefined, screening: Screening | nu
 /** 오늘 바로 올릴 수 있는 점수 = 실패한 기본기 항목 수 × 1항목 점수 (6번은 외부 등재라 즉시 아님) */
 export function immediateGain(score: Score | null | undefined, screening: Screening | null): number {
   const n = (screening?.checks ?? []).filter((c) => c.status === "fail" && c.id !== "listed_on_cited_sites").length;
-  const scale = (score?.accuracyUnverified ?? true) ? 100 / 75 : 1;
-  return Math.round(n * (10 / 6) * scale * 10) / 10;
+  void score;
+  return Math.round(n * DOCS_ITEM * 10) / 10;
 }
 
 export function pct(x: number): string {

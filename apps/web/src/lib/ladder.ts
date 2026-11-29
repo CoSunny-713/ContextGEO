@@ -19,7 +19,7 @@ export function ladderSteps(r: Report): { steps: Step[]; focus: number | null } 
     },
     {
       no: 2, title: "무슨 서비스인지 안다", how: "가격·대상·기능을 맞게 말하는지",
-      status: brand && brand.claims.total > 0 ? `사실 ${brand.claims.total}개 중 ${brand.claims.correct}개 정확` : "정답을 등록하면 측정해요",
+      status: brand && brand.claims.total > 0 ? brand.claims.correct === brand.claims.total ? `사실 ${brand.claims.total}개 모두 맞게 말해요` : `AI가 틀리게 말한 것 ${brand.claims.total - brand.claims.correct}건 (사실 ${brand.claims.total}개 중)` : "정답을 등록하면 측정해요",
       state: !brand || brand.claims.total === 0 ? "unmeasured" : brand.claims.correct < brand.claims.total ? "todo" : "ok",
     },
     {

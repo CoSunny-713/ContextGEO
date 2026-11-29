@@ -22,12 +22,11 @@ const score = (accPending: boolean): Score => ({
 });
 
 describe("advice", () => {
-  it("기본기 1항목 점수: 정확도 확인 1.7, 미확인 2.2", () => {
-    expect(docsItemPoints(false)).toBe(1.7);
-    expect(docsItemPoints(true)).toBe(2.2);
+  it("기본기 1항목 점수 = 13/6 ≈ 2.2 (배점 s2, 정확도와 무관)", () => {
+    expect(docsItemPoints()).toBe(2.2);
   });
   it("즉시 올릴 수 있는 점수는 6번(외부 등재) 제외", () => {
-    expect(immediateGain(score(false), screening)).toBe(3.3);
+    expect(immediateGain(score(false), screening)).toBe(4.3); // 2항목 × 13/6
   });
   it("할 일: 기본기 실패 2개는 즉시, 오정보는 이번 주, 외부 언급은 다음 월요일", () => {
     expect(tasks(score(false), screening).map((t) => t.when)).toEqual(["즉시 반영", "즉시 반영", "이번 주 1회", "몇 주 이상"]);

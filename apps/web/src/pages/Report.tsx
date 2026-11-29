@@ -55,7 +55,7 @@ export function Report({ domain }: { domain: string }) {
 
   const s = data.score;
   const ins = data.insights ?? null;
-  const per = docsItemPoints(s?.accuracyUnverified ?? true);
+  const per = docsItemPoints();
   const owner = manageStore.get(domain);
   const todo = tasks(s, data.screening, ins);
   const nowTasks = todo.filter((t) => t.when === "즉시 반영");
@@ -237,15 +237,14 @@ export function Report({ domain }: { domain: string }) {
             <table className="ev">
               <thead><tr><th>항목</th><th className="n">근거</th><th className="n">점수</th></tr></thead>
               <tbody>
-                <tr><td>기본기</td><td className="n">{s.metrics.docs.k}/6</td><td className="n"><b>{s.metrics.docs.points.toFixed(1)} / 10</b></td></tr>
-                <tr><td>발견도</td><td className="n">{s.metrics.discovery.n}번 중 {s.metrics.discovery.k}번</td><td className="n"><b>{s.metrics.discovery.points.toFixed(1)} / 30</b></td></tr>
-                <tr><td>추천도</td><td className="n">{s.metrics.recommendation.n}번 중 {s.metrics.recommendation.k}번</td><td className="n"><b>{s.metrics.recommendation.points.toFixed(1)} / 20</b></td></tr>
-                <tr><td>정확도</td><td className="n">{s.metrics.accuracy.pending ? "미확인" : `${s.metrics.accuracy.n}건 중 ${s.metrics.accuracy.k}건`}</td><td className="n"><b>{s.metrics.accuracy.pending ? "환산 제외" : `${s.metrics.accuracy.points.toFixed(1)} / 25`}</b></td></tr>
-                <tr><td>인용도</td><td className="n">{s.metrics.citation.n}건 중 {s.metrics.citation.k}건</td><td className="n"><b>{s.metrics.citation.points.toFixed(1)} / 15</b></td></tr>
-                <tr><td><b>합계</b></td><td className="n">{s.accuracyUnverified ? "75점 → 100점 환산" : ""}</td><td className="n"><b>{s.total.toFixed(1)} / 100</b></td></tr>
+                <tr><td>기본기</td><td className="n">{s.metrics.docs.k}/6</td><td className="n"><b>{s.metrics.docs.points.toFixed(1)} / {s.metrics.docs.maxPoints}</b></td></tr>
+                <tr><td>발견도</td><td className="n">{s.metrics.discovery.n}번 중 {s.metrics.discovery.k}번</td><td className="n"><b>{s.metrics.discovery.points.toFixed(1)} / {s.metrics.discovery.maxPoints}</b></td></tr>
+                <tr><td>추천도</td><td className="n">{s.metrics.recommendation.n}번 중 {s.metrics.recommendation.k}번</td><td className="n"><b>{s.metrics.recommendation.points.toFixed(1)} / {s.metrics.recommendation.maxPoints}</b></td></tr>
+                <tr><td>인용도</td><td className="n">{s.metrics.citation.n}건 중 {s.metrics.citation.k}건</td><td className="n"><b>{s.metrics.citation.points.toFixed(1)} / {s.metrics.citation.maxPoints}</b></td></tr>
+                <tr><td><b>합계</b></td><td className="n" /><td className="n"><b>{s.total.toFixed(1)} / 100</b></td></tr>
               </tbody>
             </table>
-            <p className="small">점수 범위 {Math.round(s.range.low)}~{Math.round(s.range.high)}. 직급은 범위가 기준을 확실히 넘을 때만 바뀌어요.{s.accuracyUnverified && " 정확도는 아직 미확인이라 나머지 항목으로 100점을 환산했어요."}</p>
+            <p className="small">점수 범위 {Math.round(s.range.low)}~{Math.round(s.range.high)}. 직급은 범위가 기준을 확실히 넘을 때만 바뀌어요. 정확도는 총점에 넣지 않고 따로 보여줘요{s.accuracyUnverified ? " (아직 판정 전)" : `: AI가 틀리게 말한 것 ${s.metrics.accuracy.n - s.metrics.accuracy.k}건, 사실 ${s.metrics.accuracy.n}개 중`}.</p>
           </details>
         )}
         {data.prompts && data.prompts.length > 0 && (

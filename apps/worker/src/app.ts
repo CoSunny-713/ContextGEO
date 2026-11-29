@@ -330,7 +330,7 @@ export function createApp(deps: AppDeps) {
       rank: s.rank,
       rankName: RANKS.find((r) => r.id === s.rank)?.name,
       accuracyUnverified: metrics.accuracy.pending === true,
-      accuracyNote: metrics.accuracy.pending ? "정확도 미확인: 소유 확인 전이거나 판정할 주장이 부족해 나머지 지표로 100점 환산" : null,
+      accuracyNote: "정확도는 총점에 넣지 않고 'AI가 틀리게 말한 것 N건'으로 따로 보여줌 (배점 s2)",
       title: displayTitle({ discoveryZero: metrics.discovery.k === 0, docsPassed: metrics.docs.k, rank: s.rank }),
       badge: s.badge,
       pointsToPromotion: pointsToPromotion(s.rank, s.total),

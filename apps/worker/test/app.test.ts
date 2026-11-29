@@ -158,8 +158,8 @@ describe("관리 기능", () => {
     t.setSite(SITE_HTML.replace("</body>", '<blockquote>"회의록 시간이 절반이 됐어요"</blockquote></body>'));
     const b = (await (await t.call("POST", "/api/manage/recheck-docs", undefined, auth)).json()) as { total: number; screening: { passed: number } };
     expect(b.screening.passed).toBeGreaterThan(a.screening.passed);
-    // 정확도 미확인 → 나머지 75점을 100점으로 환산하므로 서류 1항목 = 10/6 × 100/75 ≈ 2.2점
-    expect(b.total - a.total).toBeCloseTo((b.screening.passed - a.screening.passed) * (10 / 6) * (100 / 75), 5);
+    // 배점 s2: 기본기 13점 / 6항목 ≈ 2.2점 (정확도는 총점 제외)
+    expect(b.total - a.total).toBeCloseTo((b.screening.passed - a.screening.passed) * (13 / 6), 5);
     await t.call("POST", "/api/manage/recheck-docs", undefined, auth);
     expect((await t.call("POST", "/api/manage/recheck-docs", undefined, auth)).status).toBe(429);
   });
