@@ -4,9 +4,31 @@ export type CheckId = "robots_ai_bots" | "indexable" | "text_basics" | "numbers"
 export interface Check { id: CheckId; status: CheckStatus; detail: string }
 export interface Provisional { total: number; rank: string; rankName: string; docsPassed: number }
 export interface AiSearch { checked: number; mentioned: number }
-export interface Screening { domain: string; passed: number; checks: Check[]; fetchError?: string; cached?: boolean; provisional?: Provisional; aiSearch?: AiSearch }
-export interface HistoryPoint { date: string; total: number; rank: string; discovery: { k: number; n: number }; docs: number }
-export interface WeekCount { date: string; k: number; n: number }
+/** v4: 점수에 들어가는 4개. numbers·sources는 참고용 */
+export const SCORED_CHECKS: CheckId[] = ["robots_ai_bots", "indexable", "text_basics", "listed_on_cited_sites"];
+export interface Screening { domain: string; passed: number; scored?: CheckId[]; checks: Check[]; fetchError?: string; cached?: boolean; provisional?: Provisional; aiSearch?: AiSearch }
+export interface HistoryPoint { date: string; total: number; low?: number; high?: number; rank: string; discovery: { k: number; n: number }; docs: number }
+export interface WeekCount { date: string; k: number; n: number; low?: number; high?: number }
+export type Change = "up" | "down" | "same";
+export type Stage = "excluded" | "unknown" | "no_search" | "not_found" | "found_not_cited" | "mentioned_not_recommended" | "recommended";
+export interface Diagnosis {
+  stages: Record<Stage, number>;
+  judged: number;
+  searched: number;
+  queries: { query: string; count: number }[];
+  resultHosts: { host: string; count: number; ours: boolean }[];
+  bottleneck: Stage | null;
+}
+export interface BrandDiagnosis {
+  measuredAt: string;
+  responses: number;
+  ownInResults: number;
+  ownCited: number;
+  traced: number;
+  answers: { prompt: string; searched: boolean; queries: string[]; ownInResults: boolean; ownCited: boolean; truncated: boolean }[];
+  claims: { correct: number; wrong: number; total: number; wrongQuotes: { field: string; quote: string }[] };
+}
+export interface Basis { engine: string; model: string; specVersion: string; text: string; prompts?: number; answers?: number; excluded?: number }
 
 export interface Metric { key: string; k: number; n: number; rate: number; interval: { low: number; high: number }; points: number; maxPoints: number; pending: boolean }
 export type MetricKey = "docs" | "discovery" | "recommendation" | "accuracy" | "citation";
@@ -33,8 +55,7 @@ export interface Insights {
   withCitations: number;
   quote: { prompt: string; sentence: string } | null;
 }
-export interface BrandStage { measuredAt: string; responses: number; ownDomainCited: number; claims: { correct: number; total: number } }
-export interface Answer { prompt: string; repetition: number; text: string; citations: { url: string; title?: string }[]; mentioned: boolean; recommended: boolean }
+export interface Answer { prompt: string; repetition: number; text: string; citations: { url: string; title?: string }[]; mentioned: boolean; recommended: boolean; usable?: boolean; queries?: string[] }
 export interface Report {
   domain: string;
   registered: boolean;
@@ -44,16 +65,20 @@ export interface Report {
   measuredAt?: string | null;
   model?: string | null;
   score?: Score | null;
-  prompts?: { prompt: string; runs: { mentioned: boolean; recommended: boolean }[] }[];
+  prompts?: { prompt: string; runs: { mentioned: boolean; recommended: boolean; usable?: boolean }[] }[];
   answers?: Answer[];
   insights?: Insights | null;
-  ladder?: { brand: BrandStage | null; usecaseEnabled: boolean };
+  diagnosis?: Diagnosis | null;
+  brand?: BrandDiagnosis | null;
+  ladder?: { brand: BrandDiagnosis | null; usecaseEnabled: boolean };
   screening: Screening | null;
   provisional?: Provisional;
   aiSearch?: AiSearch;
   history?: HistoryPoint[];
   weekAgo?: HistoryPoint | null;
-  weekly?: { thisWeek: WeekCount | null; lastWeek: WeekCount | null } | null;
+  scoreChange?: Change | null;
+  weekly?: { thisWeek: WeekCount | null; lastWeek: WeekCount | null; change?: Change | null } | null;
+  basis?: Basis;
   label?: string;
 }
 
@@ -82,13 +107,14 @@ export const api = {
   categories: () => call<{ categories: { slug: string; name: string }[] }>("GET", "/api/categories"),
   screen: (domain: string, turnstileToken: string) => call<Screening>("POST", "/api/screen", { domain, turnstileToken }),
   report: (domain: string) => call<Report>("GET", `/api/companies/${encodeURIComponent(domain)}/report`),
-  registerByEmail: (b: { domain: string; name: string; categorySlug: string; email: string; consentRequired: true; consentMarketing: boolean; turnstileToken: string }) =>
+  registerByEmail: (b: { domain: string; name: string; categorySlug?: string; email: string; consentRequired: true; consentMarketing: boolean; turnstileToken: string }) =>
     call<{ status: string }>("POST", "/api/companies", b),
   verifyEmail: (token: string) => call<{ manageToken: string; domain: string }>("POST", "/api/verify", { token }),
-  siteStart: (b: { domain: string; name: string; categorySlug: string; consentRequired: true; turnstileToken: string }) =>
+  siteStart: (b: { domain: string; name: string; categorySlug?: string; consentRequired: true; turnstileToken: string }) =>
     call<{ token: string; meta: string; file: { path: string; url: string; content: string }; expiresInDays: number }>("POST", "/api/companies/site-verification", b),
   siteCheck: (domain: string, token: string) => call<{ manageToken: string; method: string; domain: string }>("POST", "/api/companies/site-verification/check", { domain, token }),
   facts: (t: string, f: { price?: string; target?: string; feature?: string }) => call<{ ok: boolean; measurementStarted: boolean }>("POST", "/api/manage/facts", f, t),
+  identity: (t: string, b: { name: string; aliases: string[] }) => call<{ ok: boolean }>("POST", "/api/manage/identity", b, t),
   recheckDocs: (t: string) => call<{ screening: Screening; total: number | null }>("POST", "/api/manage/recheck-docs", undefined, t),
   askAccuracy: (t: string) => call<{ queued: boolean }>("POST", "/api/manage/accuracy", undefined, t),
   deleteAll: (t: string) => call<{ deleted: boolean }>("POST", "/api/manage/delete", undefined, t),
@@ -115,6 +141,8 @@ export function explainError(e: unknown): string {
     unknown_category: "카테고리를 다시 골라 주세요.",
     unauthorized: "관리 권한이 없습니다. 소유 확인을 다시 해 주세요.",
     not_found: "아직 평가 기록이 없습니다.",
+    generic_name: "카테고리 이름이나 질문에 흔히 나오는 말이라 회사 이름으로 쓸 수 없어요. 고유한 이름을 넣어 주세요.",
+    generic_alias: "흔히 쓰는 말이 별칭에 있어요. 다른 회사 답변까지 우리로 잡히게 되니 빼 주세요.",
   };
   return m[e.code] ?? "처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
 }

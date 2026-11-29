@@ -22,19 +22,24 @@ const score = (accPending: boolean): Score => ({
 });
 
 describe("advice", () => {
-  it("기본기 1항목 점수 = 13/6 ≈ 2.2 (배점 s2, 정확도와 무관)", () => {
-    expect(docsItemPoints()).toBe(2.2);
+  it("기본기 1항목 점수 = 13/4 = 3.25 → 3.3 (s3: 점수 항목 4개)", () => {
+    expect(docsItemPoints()).toBe(3.3);
   });
-  it("즉시 올릴 수 있는 점수는 6번(외부 등재) 제외", () => {
-    expect(immediateGain(score(false), screening)).toBe(4.3); // 2항목 × 13/6
+  it("즉시 올릴 수 있는 점수는 점수 항목만 (외부 등재·참고 항목 제외)", () => {
+    // text_basics(점수) + sources(참고) 실패 → 1항목 × 13/4
+    expect(immediateGain(screening)).toBe(3.3);
   });
-  it("할 일: 기본기 실패 2개는 즉시, 오정보는 이번 주, 외부 언급은 다음 월요일", () => {
-    expect(tasks(score(false), screening).map((t) => t.when)).toEqual(["즉시 반영", "즉시 반영", "이번 주 1회", "몇 주 이상"]);
+  it("할 일: 점수 항목 실패는 즉시, 오정보는 이번 주, 외부 언급은 몇 주, 참고 항목은 맨 뒤", () => {
+    expect(tasks(score(false), screening).map((t) => t.when)).toEqual(["즉시 반영", "이번 주 1회", "몇 주 이상", "다음 측정"]);
+  });
+  it("참고 항목(수치·외부 출처)은 점수를 약속하지 않음", () => {
+    const t = tasks(score(false), screening).find((x) => x.title.includes("인용"))!;
+    expect(t.verify).not.toMatch(/\+\d/);
   });
   it("정확도 미확인이면 오정보 할 일 없음, 원인에 '미확인'", () => {
     expect(tasks(score(true), screening).some((t) => t.title.includes("오정보"))).toBe(false);
   });
-  it("AI 답변에 아직 없는 회사: 수치·인용 보강은 외부 소개 뒤로 (검색에 잡힌 뒤에만 의미)", () => {
+  it("수치·인용 보강은 항상 외부 소개 뒤로 (검색에 잡힌 뒤에만 의미, 점수 밖)", () => {
     const zero = score(false);
     zero.metrics.discovery = m(0, 20);
     const sc: Screening = { ...screening, checks: screening.checks.map((c) => (c.id === "numbers" ? { ...c, status: "fail" as const } : c)) };

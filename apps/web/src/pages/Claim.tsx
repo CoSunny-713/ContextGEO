@@ -49,10 +49,10 @@ export function Claim() {
     e.preventDefault();
     if (!consent) return setError("필수 동의에 체크해 주세요.");
     if (method === "email") {
-      const r = await run(() => api.registerByEmail({ domain, name, categorySlug: category, email, consentRequired: true, consentMarketing: marketing, turnstileToken: token }));
+      const r = await run(() => api.registerByEmail({ domain, name, categorySlug: category || undefined, email, consentRequired: true, consentMarketing: marketing, turnstileToken: token }));
       if (r) setSent(true);
     } else {
-      const r = await run(() => api.siteStart({ domain, name, categorySlug: category, consentRequired: true, turnstileToken: token }));
+      const r = await run(() => api.siteStart({ domain, name, categorySlug: category || undefined, consentRequired: true, turnstileToken: token }));
       if (r) setChallenge(r);
     }
   }
@@ -103,18 +103,18 @@ export function Claim() {
     <>
       <DocHead left="회사 등록" right="소유 확인" />
       <h1 className="t1">우리 회사로 등록</h1>
-      <p className="sub">등록하면 매주 AI 답변에서 회사를 찾아 점수를 매깁니다. 소유를 확인하면 기본기 다시 확인와 정확도 판정을 쓸 수 있습니다.</p>
+      <p className="sub">소유를 확인하면 바로 Claude에게 회사 이름으로 물어 우리 사이트를 찾는지 봐 드려요. 업종을 고르면 매주 업종 질문에서도 찾아요.</p>
       <form onSubmit={submit}>
         <label className="field" htmlFor="c-domain">회사 도메인</label>
         <input className="inp" id="c-domain" value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="example.com" required />
         <label className="field" htmlFor="c-name">서비스 이름 (AI 답변에서 찾을 이름)</label>
         <input className="inp" id="c-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required />
-        <label className="field" htmlFor="c-cat">카테고리</label>
-        <select className="inp" id="c-cat" value={category} onChange={(e) => setCategory(e.target.value)} required>
-          <option value="" disabled>고르기</option>
+        <label className="field" htmlFor="c-cat">업종 (없으면 비워 두세요)</label>
+        <select className="inp" id="c-cat" value={category} onChange={(e) => setCategory(e.target.value)}>
+          <option value="">해당 업종 없음</option>
           {categories.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
         </select>
-        {categories.length === 0 && <p className="small">측정 중인 카테고리가 아직 없습니다.</p>}
+        {categories.length === 0 && <p className="small">측정 중인 업종이 아직 없어요. 이름으로 묻는 진단은 업종 없이도 해요.</p>}
 
         <fieldset style={{ border: 0, padding: 0, margin: "16px 0 0" }}>
           <legend className="field" style={{ margin: 0 }}>소유 확인 방법</legend>
@@ -128,7 +128,7 @@ export function Claim() {
           </>
         )}
         <label className="chk"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> <span>[필수] {method === "email" ? "이메일 등 " : ""}개인정보 수집·이용 동의 <Link to="/privacy">보기</Link></span></label>
-        {method === "email" && <label className="chk"><input type="checkbox" checked={marketing} onChange={(e) => setMarketing(e.target.checked)} /> <span>[선택] 매주 월요일 인사 발표 메일 받기</span></label>}
+        {method === "email" && <label className="chk"><input type="checkbox" checked={marketing} onChange={(e) => setMarketing(e.target.checked)} /> <span>[선택] 매주 측정 결과 메일 받기</span></label>}
         <Turnstile onToken={onToken} resetKey={resetKey} />
         <button className="btn" disabled={busy}>{busy ? "처리 중…" : method === "email" ? "확인 메일 받기" : "확인 코드 받기"}</button>
       </form>

@@ -1,4 +1,5 @@
-import { DOCS_CHECK_COUNT, MEASUREMENT_SPEC, type MetricKey } from "./spec";
+import { DOCS_SCORED_COUNT, MEASUREMENT_SPEC, type MetricKey } from "./spec";
+import { clusteredRate, type ClusterObs } from "./interval";
 import { DEFAULT_SCORING, type ScoringConfig } from "./scoring-config";
 import { wilson, type Interval } from "./wilson";
 import { mulberry32 } from "./rng";
@@ -14,6 +15,8 @@ export interface ResponseObs {
   hasCitations: boolean;
   /** citation 중 회사 도메인이 있음 */
   citesOwnDomain: boolean;
+  /** false면 표본에서 뺀다 (잘린 답변·검색 오류, 레드팀 2-5). 기본 true */
+  usable?: boolean;
 }
 
 export type ClaimVerdict = "correct" | "wrong" | "unverifiable";
@@ -32,8 +35,10 @@ export interface MetricResult {
   n: number;
   /** 비율 (n=0이면 0) */
   rate: number;
-  /** Wilson 95% (비율 범위) */
+  /** 95% 비율 범위. 답변 지표는 질문 단위 상관을 반영(interval.ts), 나머지는 Wilson */
   interval: Interval;
+  /** 답변 지표만: 설계효과를 반영한 실효 표본 */
+  nEff?: number;
   points: number;
   maxPoints: number;
   pending: boolean;
@@ -58,6 +63,17 @@ function points(cfg: ScoringConfig, key: MetricKey, rate: number): number {
   return m.weight * Math.min(1, rate / m.fullAt);
 }
 
+function clustered(cfg: ScoringConfig, key: MetricKey, obs: ClusterObs[], fast: boolean): MetricResult {
+  if (fast) {
+    // 부트스트랩 반복 안에서는 점수만 필요 (범위 계산 생략, CPU 절약)
+    const k = obs.filter((o) => o.hit).length;
+    const rate = obs.length === 0 ? 0 : k / obs.length;
+    return { key, k, n: obs.length, rate, interval: { low: 0, high: 1 }, points: points(cfg, key, rate), maxPoints: cfg.metrics[key].weight, pending: false };
+  }
+  const c = clusteredRate(obs);
+  return { key, k: c.k, n: c.n, rate: c.rate, interval: c.interval, nEff: c.nEff, points: points(cfg, key, c.rate), maxPoints: cfg.metrics[key].weight, pending: false };
+}
+
 function metric(cfg: ScoringConfig, key: MetricKey, k: number, n: number, pending = false): MetricResult {
   const rate = n === 0 ? 0 : k / n;
   return {
@@ -72,19 +88,19 @@ function metric(cfg: ScoringConfig, key: MetricKey, k: number, n: number, pendin
   };
 }
 
-function computePoint(cfg: ScoringConfig, input: ScoreInput): Record<MetricKey, MetricResult> {
-  const r = input.responses;
+function computePoint(cfg: ScoringConfig, input: ScoreInput, fast = false): Record<MetricKey, MetricResult> {
+  const r = input.responses.filter((x) => x.usable !== false);
   const withCites = r.filter((x) => x.hasCitations);
   const decidable = (input.claims ?? []).filter((c) => c.verdict !== "unverifiable");
   const correct = decidable.filter((c) => c.verdict === "correct").length;
   const accuracyPending = input.claims === null || decidable.length < MEASUREMENT_SPEC.minAccuracyClaims;
-  if (input.docsPassed < 0 || input.docsPassed > DOCS_CHECK_COUNT) throw new RangeError("docsPassed");
+  if (input.docsPassed < 0 || input.docsPassed > DOCS_SCORED_COUNT) throw new RangeError("docsPassed");
   return {
-    docs: metric(cfg, "docs", input.docsPassed, DOCS_CHECK_COUNT),
-    discovery: metric(cfg, "discovery", r.filter((x) => x.mentioned).length, r.length),
-    recommendation: metric(cfg, "recommendation", r.filter((x) => x.recommended).length, r.length),
+    docs: metric(cfg, "docs", input.docsPassed, DOCS_SCORED_COUNT),
+    discovery: clustered(cfg, "discovery", r.map((x) => ({ cluster: x.promptId, hit: x.mentioned })), fast),
+    recommendation: clustered(cfg, "recommendation", r.map((x) => ({ cluster: x.promptId, hit: x.recommended })), fast),
     accuracy: metric(cfg, "accuracy", correct, decidable.length, accuracyPending),
-    citation: metric(cfg, "citation", withCites.filter((x) => x.citesOwnDomain).length, withCites.length),
+    citation: clustered(cfg, "citation", withCites.map((x) => ({ cluster: x.promptId, hit: x.citesOwnDomain })), fast),
   };
 }
 
@@ -109,6 +125,7 @@ function percentile(sorted: number[], p: number): number {
 /**
  * 총점 + 질문 단위(cluster) 부트스트랩 오차.
  * 같은 질문의 반복 응답은 서로 상관되므로 질문 단위로 복원추출한다 (판정기준 v2 2-3).
+ * v4.0부터 질문이 10개라 묶음 수가 2배 → 묶음이 적을 때 범위가 좁게 나오는 문제가 줄어든다 (레드팀 2-1).
  */
 export function computeScore(input: ScoreInput, opts: { iterations?: number; seed?: number; config?: ScoringConfig } = {}): ScoreResult {
   const cfg = opts.config ?? DEFAULT_SCORING;
@@ -119,6 +136,7 @@ export function computeScore(input: ScoreInput, opts: { iterations?: number; see
 
   const byPrompt = new Map<string, ResponseObs[]>();
   for (const r of input.responses) {
+    if (r.usable === false) continue;
     const list = byPrompt.get(r.promptId) ?? [];
     list.push(r);
     byPrompt.set(r.promptId, list);
@@ -137,7 +155,7 @@ export function computeScore(input: ScoreInput, opts: { iterations?: number; see
       claimSample = [];
       for (let c = 0; c < claims.length; c++) claimSample.push(claims[Math.floor(rand() * claims.length)]!);
     }
-    totals.push(sum(computePoint(cfg, { docsPassed: input.docsPassed, responses: resampled, claims: claimSample })));
+    totals.push(sum(computePoint(cfg, { docsPassed: input.docsPassed, responses: resampled, claims: claimSample }, true)));
   }
   totals.sort((a, b) => a - b);
   const ci = groups.length === 0 && claims === null ? { low: total, high: total } : {
@@ -152,7 +170,7 @@ export function computeScore(input: ScoreInput, opts: { iterations?: number; see
     accuracyUnverified: metrics.accuracy.pending,
     ci,
     metrics,
-    sampleSize: input.responses.length,
+    sampleSize: input.responses.filter((r) => r.usable !== false).length,
     discoveryZero: metrics.discovery.k === 0,
   };
 }

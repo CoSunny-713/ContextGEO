@@ -26,7 +26,7 @@ export class FakeLlm implements LlmClient {
   judges = 0;
   failNextAsk = 0;
   constructor(
-    private answer: (prompt: string, n: number) => Omit<AskResult, "usage" | "model" | "stopReason">,
+    private answer: (prompt: string, n: number) => Omit<AskResult, "usage" | "model" | "stopReason" | "search"> & Partial<Pick<AskResult, "search" | "stopReason">>,
     private judgeOut: (user: string) => unknown = (u) => ({ recommended: [...u.matchAll(/\d\. ([^\n]+)/g)].map((m) => m[1]) }),
   ) {}
   async ask(prompt: string): Promise<AskResult> {
@@ -35,7 +35,14 @@ export class FakeLlm implements LlmClient {
       throw new Error("transient");
     }
     this.asks.push(prompt);
-    return { ...this.answer(prompt, this.asks.length), usage: USAGE, model: "claude-haiku-5-5", stopReason: "end_turn" };
+    const a = this.answer(prompt, this.asks.length);
+    return {
+      search: { searched: true, queries: [prompt], results: a.citations.map((c) => ({ url: c.url, title: c.title })), error: null },
+      stopReason: "end_turn",
+      ...a,
+      usage: USAGE,
+      model: "claude-haiku-5-5",
+    };
   }
   async judge(_system: string, user: string) {
     this.judges++;

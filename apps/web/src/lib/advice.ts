@@ -1,5 +1,6 @@
 import { DEFAULT_SCORING } from "@geo/core/src/scoring-config";
-import type { Check, CheckId, Insights, Score, Screening } from "../api";
+import { DOCS_SCORED_COUNT } from "@geo/core/src/spec";
+import { SCORED_CHECKS, type Check, type CheckId, type Insights, type Score, type Screening } from "../api";
 
 /**
  * 원인(사유서)과 할 일(업무 지시)을 측정 근거에서 만든다.
@@ -21,9 +22,12 @@ export function checkTitle(c: Check): string {
   return `${l.pass.replace(/ 있음$| 허용$| 않음$| 등장$/, "")} — 확인 불가`;
 }
 
-const DOCS_ITEM = DEFAULT_SCORING.metrics.docs.weight / 6;
+const DOCS_ITEM = DEFAULT_SCORING.metrics.docs.weight / DOCS_SCORED_COUNT;
 
-/** 기본기 1항목이 총점에서 몇 점인가. 소수 첫째 자리. (배점 s2부터 정확도와 무관) */
+/** 점수에 들어가는 기본기 항목인가 (v4: 4개. 수치·외부 출처는 근거가 약해 참고만) */
+export const isScored = (id: CheckId) => SCORED_CHECKS.includes(id);
+
+/** 기본기 1항목이 총점에서 몇 점인가. 소수 첫째 자리. (s3: 13점 ÷ 4항목) */
 export function docsItemPoints(): number {
   return Math.round(DOCS_ITEM * 10) / 10;
 }
@@ -54,12 +58,20 @@ export function tasks(score: Score | null | undefined, screening: Screening | nu
   const first: Task[] = [];
   const late: Task[] = [];
   if (!screening) {
-    first.push({ title: "기본기 점검 먼저 받기", when: "즉시 반영", evidence: "기본기 점검 기록 없음", todo: ["첫 화면에 도메인을 넣고 사이트 점검 6항목 받기 (AI 호출 없음)"], verify: `항목 하나 통과마다 +${per.toFixed(1)}점 (기본기)`, basis: BASIS.crawl });
+    first.push({ title: "기본기 점검 먼저 받기", when: "즉시 반영", evidence: "기본기 점검 기록 없음", todo: ["첫 화면에 도메인을 넣고 사이트 점검 받기 (AI 호출 없음)"], verify: `항목 하나 통과마다 +${per.toFixed(1)}점 (기본기)`, basis: BASIS.crawl });
   }
   for (const c of screening?.checks ?? []) {
     if (c.status !== "fail" || c.id === "listed_on_cited_sites") continue;
-    const t: Task = { title: CHECK_LABEL[c.id].fail, when: "즉시 반영", evidence: c.detail, todo: CHECK_LABEL[c.id].fix, verify: `고치고 다시 검사하면 +${per.toFixed(1)}점 (기본기)`, basis: CHECK_BASIS[c.id] };
-    (unseen && (c.id === "numbers" || c.id === "sources") ? late : first).push(t);
+    const scored = isScored(c.id);
+    const t: Task = {
+      title: CHECK_LABEL[c.id].fail,
+      when: scored ? "즉시 반영" : "다음 측정",
+      evidence: c.detail,
+      todo: CHECK_LABEL[c.id].fix,
+      verify: scored ? `고치고 다시 검사하면 +${per.toFixed(1)}점 (기본기)` : "점수엔 안 들어가요. 검색 결과에 잡힌 뒤 답변에 쓰일 가능성을 높이는 참고 항목이에요",
+      basis: CHECK_BASIS[c.id],
+    };
+    (scored ? first : late).push(t);
   }
   if (score && !score.metrics.accuracy.pending && score.metrics.accuracy.n > score.metrics.accuracy.k) {
     first.push({ title: "AI 오정보 바로잡기", when: "이번 주 1회", evidence: `틀린 주장 ${score.metrics.accuracy.n - score.metrics.accuracy.k}건`, todo: ["틀린 내용의 정답을 공식 페이지에 문장으로"], verify: "'정확도 다시 묻기'로 확인. 웹 검색이 새 페이지를 읽으면 바뀌고, 못 읽으면 그대로일 수 있음", basis: BASIS.factPage });
@@ -83,10 +95,12 @@ export function tasks(score: Score | null | undefined, screening: Screening | nu
   return [...first, ...late];
 }
 
-/** 오늘 바로 올릴 수 있는 점수 = 실패한 기본기 항목 수 × 1항목 점수 (6번은 외부 등재라 즉시 아님) */
-export function immediateGain(score: Score | null | undefined, screening: Screening | null): number {
-  const n = (screening?.checks ?? []).filter((c) => c.status === "fail" && c.id !== "listed_on_cited_sites").length;
-  void score;
+/** 오늘 바로 올릴 수 있는 점수 = 실패한 점수 항목 수 × 1항목 점수 (외부 등재는 즉시 아님, 참고 항목은 0점) */
+export function immediateFails(screening: Screening | null): Check[] {
+  return (screening?.checks ?? []).filter((c) => c.status === "fail" && isScored(c.id) && c.id !== "listed_on_cited_sites");
+}
+export function immediateGain(screening: Screening | null): number {
+  const n = immediateFails(screening).length;
   return Math.round(n * DOCS_ITEM * 10) / 10;
 }
 

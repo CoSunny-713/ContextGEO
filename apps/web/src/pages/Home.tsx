@@ -100,7 +100,7 @@ export function Home() {
               <Turnstile onToken={onToken} resetKey={resetKey} theme="dark" />
               <button className="pill" type="submit">내 직급 보기</button>
               {error && <p className="alert" role="alert">{error}</p>}
-              <p className="hint">인턴일까, 사장일까. 링크만 넣으면 사이트 기본기 6가지와 최근 AI 답변을 확인해요. 무료.</p>
+              <p className="hint">인턴일까, 사장일까. 링크만 넣으면 AI가 읽기 좋은 사이트인지와 최근 Claude 답변에 나오는지 확인해요. 무료.</p>
             </form>
           )}
         </div>
@@ -125,7 +125,7 @@ function Judging({ domain, result }: { domain: string; result: Screening | null 
   const done = result !== null;
   const steps = [
     { label: "사이트 훑어보기", at: 0 },
-    { label: "기본기 6가지 확인", at: 700 },
+    { label: "사이트 기본기 확인", at: 700 },
     { label: "최근 AI 답변에서 찾기", at: 1400 },
   ];
   const ready = done && t >= 2100;

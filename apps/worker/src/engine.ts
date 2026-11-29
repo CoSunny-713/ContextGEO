@@ -9,6 +9,8 @@ import { rescoreCategory, rescoreCompany } from "./scoring";
  */
 export interface StepLike {
   do<T>(name: string, fn: () => Promise<T>): Promise<T>;
+  /** Workflows step.sleep. 없으면(테스트) 기다리지 않는다. */
+  sleep?(name: string, ms: number): Promise<void>;
 }
 
 export interface EngineDeps {
@@ -21,7 +23,13 @@ export interface EngineDeps {
 export interface RunRequest {
   tier: TierId;
   trigger: Trigger;
-  categoryId: number;
+  /** 카테고리 tier에서 필요. 브랜드 tier는 회사에 카테고리가 없으면 null */
+  categoryId: number | null;
+  /**
+   * true면 질문을 MEASUREMENT_SPEC.spreadDays일에 나눠 실행 (레드팀 2-1: 같은 질문 반복이 같은 시각 검색 색인을 보지 않게).
+   * 첫 측정·관리자 실행은 false로 즉시.
+   */
+  spread?: boolean;
   /** brand/usecase(회사별) tier에서 필요 */
   companyId?: number;
 }
@@ -51,19 +59,25 @@ export async function runTier(deps: EngineDeps, step: StepLike, req: RunRequest)
     return { runId: null, status: "skipped", responses: 0, costMicro: 0, reason: "tier_disabled_for_trigger" };
   }
   if (!tier.sharedAcrossCategory && req.companyId === undefined) throw new Error(`tier ${req.tier} needs companyId`);
+  if (!tier.categoryIndependent && req.categoryId === null) throw new Error(`tier ${req.tier} needs categoryId`);
 
   const ctx = await step.do("load-context", async () => {
-    const cat = await deps.db.prepare("SELECT id, name FROM categories WHERE id = ?").bind(req.categoryId).first<{ id: number; name: string }>();
-    if (!cat) throw new Error("category not found");
+    const cat = req.categoryId === null ? null
+      : await deps.db.prepare("SELECT id, name FROM categories WHERE id = ?").bind(req.categoryId).first<{ id: number; name: string }>();
+    if (req.categoryId !== null && !cat) throw new Error("category not found");
     const company = req.companyId === undefined ? null
       : await deps.db.prepare("SELECT id, name FROM companies WHERE id = ?").bind(req.companyId).first<{ id: number; name: string }>();
     if (req.companyId !== undefined && !company) throw new Error("company not found");
-    const { results } = await deps.db
-      .prepare("SELECT id, template FROM prompts WHERE category_id = ? AND tier = ? AND active = 1 AND spec_version = ? ORDER BY ordinal LIMIT ?")
-      .bind(req.categoryId, req.tier, MEASUREMENT_SPEC.version, tier.prompts)
-      .all<{ id: number; template: string }>();
-    const prompts = results.map((p) => ({ id: p.id, text: fillTemplate(p.template, { category: cat.name, ...(company ? { brand: company.name } : {}) }) }));
-    return { prompts, categoryName: cat.name };
+    // 카테고리와 무관한 tier(브랜드)는 category_id가 NULL인 공통 질문을 쓴다
+    const { results } = tier.categoryIndependent
+      ? await deps.db
+        .prepare("SELECT id, template FROM prompts WHERE category_id IS NULL AND tier = ? AND active = 1 AND spec_version = ? ORDER BY ordinal LIMIT ?")
+        .bind(req.tier, MEASUREMENT_SPEC.version, tier.prompts).all<{ id: number; template: string }>()
+      : await deps.db
+        .prepare("SELECT id, template FROM prompts WHERE category_id = ? AND tier = ? AND active = 1 AND spec_version = ? ORDER BY ordinal LIMIT ?")
+        .bind(req.categoryId, req.tier, MEASUREMENT_SPEC.version, tier.prompts).all<{ id: number; template: string }>();
+    const prompts = results.map((p) => ({ id: p.id, text: fillTemplate(p.template, { ...(cat ? { category: cat.name } : {}), ...(company ? { brand: company.name } : {}) }) }));
+    return { prompts };
   });
   if (ctx.prompts.length === 0) return { runId: null, status: "skipped", responses: 0, costMicro: 0, reason: "no_prompts" };
 
@@ -75,10 +89,20 @@ export async function runTier(deps: EngineDeps, step: StepLike, req: RunRequest)
     return row!.id;
   });
 
+  // 실행 칸 = (질문, 반복). 칸 번호 = (반복-1) × 질문 수 + 질문 순서, 칸 번호 % 일수 = 실행 날짜.
+  // → 같은 질문의 두 번째 실행은 다른 날에 돈다. spread가 아니면 모두 0일차(즉시).
+  const days = req.spread ? MEASUREMENT_SPEC.spreadDays : 1;
+  const slots: Array<{ p: (typeof ctx.prompts)[number]; rep: number; day: number }> = [];
+  for (let rep = 1; rep <= tier.runs; rep++) {
+    ctx.prompts.forEach((p, i) => slots.push({ p, rep, day: ((rep - 1) * ctx.prompts.length + i) % days }));
+  }
+
   const responseIds: number[] = [];
   let cost = 0;
-  for (const p of ctx.prompts) {
-    for (let rep = 1; rep <= tier.runs; rep++) {
+  for (let day = 0; day < days; day++) {
+    if (day > 0 && step.sleep) await step.sleep(`wait-day:${day}`, 24 * 3600 * 1000);
+    const todays: number[] = [];
+    for (const { p, rep } of slots.filter((x) => x.day === day)) {
       const r: AskStepResult = await step.do(`ask:${p.id}:${rep}`, async () => {
         const existing = await deps.db.prepare("SELECT id, cost_micro_usd FROM responses WHERE run_id = ? AND prompt_id = ? AND repetition = ?")
           .bind(runId, p.id, rep).first<{ id: number; cost_micro_usd: number }>();
@@ -95,9 +119,9 @@ export async function runTier(deps: EngineDeps, step: StepLike, req: RunRequest)
         const c = costMicro(answer.usage);
         await deps.budget.settle(resv.id, c);
         const row = await deps.db
-          .prepare(`INSERT INTO responses (run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
-          .bind(runId, p.id, rep, p.text, answer.model, answer.stopReason, answer.text, JSON.stringify(answer.citations), JSON.stringify(answer.usage), c)
+          .prepare(`INSERT INTO responses (run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd, search_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
+          .bind(runId, p.id, rep, p.text, answer.model, answer.stopReason, answer.text, JSON.stringify(answer.citations), JSON.stringify(answer.usage), c, JSON.stringify(answer.search))
           .first<{ id: number }>();
         return { responseId: row!.id, costMicro: c };
       });
@@ -108,20 +132,21 @@ export async function runTier(deps: EngineDeps, step: StepLike, req: RunRequest)
         return { runId, status: "budget_blocked", responses: responseIds.length, costMicro: cost, reason: r.reason };
       }
       responseIds.push(r.responseId);
+      todays.push(r.responseId);
       cost += r.costMicro;
     }
-  }
-
-  for (const responseId of responseIds) {
-    const jc = await step.do(`judge:${responseId}`, () => judgeResponse(deps, responseId, req));
-    cost += jc;
+    // 그날 응답은 그날 판정 (중간에 예산이 막혀도 판정된 응답이 남게)
+    for (const responseId of todays) {
+      const jc = await step.do(`judge:${responseId}`, () => judgeResponse(deps, responseId, req));
+      cost += jc;
+    }
   }
 
   await step.do("finish-run", async () => {
     await deps.db.prepare("UPDATE measurement_runs SET status = 'done', cost_micro_usd = ?, finished_at = datetime('now') WHERE id = ?").bind(cost, runId).run();
   });
   await step.do("rescore", async () => {
-    if (tier.sharedAcrossCategory) await rescoreCategory(deps.db, req.categoryId);
+    if (tier.sharedAcrossCategory) await rescoreCategory(deps.db, req.categoryId!);
     else await rescoreCompany(deps.db, req.companyId!);
   });
   return { runId, status: "done", responses: responseIds.length, costMicro: cost };

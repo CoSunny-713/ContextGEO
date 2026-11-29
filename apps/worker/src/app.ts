@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { categoryInsights, DEFAULT_TIER_PLAN, isOwnDomain, RANKS, displayTitle, observe, pointsToPromotion, type InsightInput, type RankId } from "@geo/core";
+import { categoryInsights, compareTotals, DEFAULT_TIER_PLAN, isGenericTerm, isUsable, MEASUREMENT_SPEC, RANKS, displayTitle, observe, pointsToPromotion, type InsightInput, type RankId } from "@geo/core";
 import { randomToken, saltedHash, sha256Hex } from "./crypto";
 import type { Env } from "./env";
 import { normalizeDomainInput } from "./fetcher";
@@ -8,7 +8,7 @@ import { injectMeta, reportMeta } from "./og";
 import { MailNotConfigured, type MailSender } from "./mail";
 import { hitRateLimit, RATE_RULES } from "./ratelimit";
 import { runScreening } from "./screening";
-import { categoryCitedSnippets, identityOf, provisionalScore, rescoreCategory, rescoreCompany, scoreHistory, searchStoredAnswers, weeklyMentions } from "./scoring";
+import { brandDiagnosis, categoryCitedSnippets, categoryDiagnosis, genericContext, identityOf, provisionalScore, rescoreCategory, rescoreCompany, scoreHistory, searchStoredAnswers, toStored, weeklyMentions } from "./scoring";
 import { verifyTurnstile } from "./turnstile";
 import { siteHasToken, VERIFY_FILE_PATH, VERIFY_META_NAME } from "./siteverify";
 import type { RunRequest } from "./engine";
@@ -22,6 +22,14 @@ export interface AppDeps {
 }
 
 const SCREEN_CACHE_MS = 24 * 3600 * 1000;
+
+/** 주장 범위 (레드팀 2-7): 화면·카드 첫머리에 "Claude API 기준"을 붙인다. 앱 답변이 아니다. */
+const BASIS_LABEL = {
+  engine: "Claude API",
+  model: MEASUREMENT_SPEC.model,
+  specVersion: MEASUREMENT_SPEC.version,
+  text: "Claude API 기준 (웹 검색 사용) · AI 생성 답변 분석 · Claude 앱이나 다른 AI의 답변과 다를 수 있음",
+} as const;
 const SITE_CHALLENGE_TTL_MS = 7 * 24 * 3600 * 1000;
 const MAGIC_LINK_TTL_MS = 30 * 60 * 1000;
 
@@ -56,7 +64,8 @@ const RegisterBody = z.object({
   domain: z.string().max(253),
   name: z.string().trim().min(1).max(60),
   aliases: z.array(z.string().trim().min(2).max(60)).max(5).default([]),
-  categorySlug: z.string().max(60),
+  /** 없으면 카테고리 없이 등록 (브랜드 질문 진단과 기본기만) */
+  categorySlug: z.string().max(60).nullish(),
   email: z.string().trim().toLowerCase().email().max(254),
   consentRequired: z.literal(true),
   consentMarketing: z.boolean().default(false),
@@ -73,9 +82,14 @@ const SiteStartBody = z.object({
   domain: z.string().max(253),
   name: z.string().trim().min(1).max(60),
   aliases: z.array(z.string().trim().min(2).max(60)).max(5).default([]),
-  categorySlug: z.string().max(60),
+  categorySlug: z.string().max(60).nullish(),
   consentRequired: z.literal(true),
   turnstileToken: z.string(),
+});
+
+const IdentityBody = z.object({
+  name: z.string().trim().min(1).max(60),
+  aliases: z.array(z.string().trim().min(2).max(60)).max(5).default([]),
 });
 
 /** 이메일 도메인이 회사 도메인과 같거나 그 하위 도메인인가 (소유 확인, 레드팀 필수 4) */
@@ -84,6 +98,27 @@ export function emailMatchesDomain(email: string, domain: string): boolean {
   if (at < 1) return false;
   const host = email.slice(at + 1).toLowerCase();
   return host === domain || host.endsWith(`.${domain}`);
+}
+
+/**
+ * 이름·별칭 일반어 검사 (레드팀 2-4). 카테고리 이름·질문 문구에 있는 말은 거부.
+ * 별칭은 답변 절반 이상에 나오는 말도 거부 (이름은 선두 서비스가 원래 자주 나오므로 빈도 검사 안 함).
+ */
+async function identityProblem(db: D1Database, categoryId: number | null, name: string, aliases: string[]): Promise<string | null> {
+  const run = categoryId === null ? null : await db
+    .prepare("SELECT id FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' ORDER BY id DESC LIMIT 1")
+    .bind(categoryId).first<{ id: number }>();
+  const answers = run ? (await db.prepare("SELECT text FROM responses WHERE run_id = ?").bind(run.id).all<{ text: string }>()).results.map((r) => r.text) : [];
+  const ctx = await genericContext(db, categoryId, answers);
+  if (isGenericTerm(name, ctx, false)) return "generic_name";
+  if (aliases.some((a) => isGenericTerm(a, ctx))) return "generic_alias";
+  return null;
+}
+
+async function categoryIdFor(db: D1Database, slug: string | null | undefined): Promise<number | null | "unknown"> {
+  if (!slug) return null;
+  const cat = await db.prepare("SELECT id FROM categories WHERE slug = ?").bind(slug).first<{ id: number }>();
+  return cat ? cat.id : "unknown";
 }
 
 export function createApp(deps: AppDeps) {
@@ -121,7 +156,7 @@ export function createApp(deps: AppDeps) {
     const cached = await c.env.DB.prepare("SELECT passed, results_json, created_at FROM screenings WHERE domain = ? ORDER BY id DESC LIMIT 1")
       .bind(d.domain).first<{ passed: number; results_json: string; created_at: string }>();
     if (cached && now() - Date.parse(`${cached.created_at}Z`) < SCREEN_CACHE_MS) {
-      return c.json({ domain: d.domain, cached: true, ...JSON.parse(cached.results_json), provisional: provisionalScore(cached.passed), aiSearch: await searchStoredAnswers(c.env.DB, d.domain) });
+      return c.json({ domain: d.domain, cached: true, ...JSON.parse(cached.results_json), provisional: provisionalScore(cached.results_json), aiSearch: await searchStoredAnswers(c.env.DB, d.domain) });
     }
     const company = await c.env.DB.prepare("SELECT id, domain, name, aliases_json, category_id, verified_at FROM companies WHERE domain = ?")
       .bind(d.domain).first<{ id: number; domain: string; name: string; aliases_json: string; category_id: number | null; verified_at: string | null }>();
@@ -143,8 +178,10 @@ export function createApp(deps: AppDeps) {
     const rl = await hitRateLimit(c.env.DB, `register:ip:${ipHash}`, RATE_RULES.registerPerIp, now());
     if (!rl.allowed) return c.json({ error: "rate_limited", retryAfterSec: rl.retryAfterSec }, 429);
     if (!(await verifyTurnstile(c.env.DB, c.env.TURNSTILE_SECRET, b.turnstileToken, clientIp(c), deps.fetcher))) return c.json({ error: "turnstile_failed" }, 403);
-    const cat = await c.env.DB.prepare("SELECT id FROM categories WHERE slug = ?").bind(b.categorySlug).first<{ id: number }>();
-    if (!cat) return c.json({ error: "unknown_category" }, 400);
+    const catId = await categoryIdFor(c.env.DB, b.categorySlug);
+    if (catId === "unknown") return c.json({ error: "unknown_category" }, 400);
+    const problem = await identityProblem(c.env.DB, catId, b.name, b.aliases);
+    if (problem) return c.json({ error: problem }, 400);
 
     const existing = await c.env.DB.prepare("SELECT id, verified_at FROM companies WHERE domain = ?").bind(d.domain).first<{ id: number; verified_at: string | null }>();
     let companyId: number;
@@ -153,7 +190,7 @@ export function createApp(deps: AppDeps) {
     } else {
       const row = await c.env.DB
         .prepare("INSERT INTO companies (domain, name, aliases_json, category_id, consent_required_at, consent_marketing) VALUES (?, ?, ?, ?, datetime('now'), ?) RETURNING id")
-        .bind(d.domain, b.name, JSON.stringify(b.aliases), cat.id, b.consentMarketing ? 1 : 0)
+        .bind(d.domain, b.name, JSON.stringify(b.aliases), catId, b.consentMarketing ? 1 : 0)
         .first<{ id: number }>();
       companyId = row!.id;
     }
@@ -182,10 +219,12 @@ export function createApp(deps: AppDeps) {
     const used = await c.env.DB.prepare("UPDATE magic_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL").bind(now(), hash).run();
     if (!used.meta.changes) return c.json({ error: "invalid_token" }, 400);
     const manageToken = randomToken();
+    const first = await firstVerification(c.env.DB, link.company_id);
     await c.env.DB.prepare("UPDATE companies SET verified_at = COALESCE(verified_at, datetime('now')), owner_email = ?, manage_token_hash = ? WHERE id = ?")
       .bind(link.email, await sha256Hex(manageToken), link.company_id).run();
     const co = await c.env.DB.prepare("SELECT domain FROM companies WHERE id = ?").bind(link.company_id).first<{ domain: string }>();
-    return c.json({ manageToken, domain: co?.domain });
+    const diagnosisStarted = first ? await startBrandDiagnosis(c, link.company_id) : false;
+    return c.json({ manageToken, domain: co?.domain, diagnosisStarted });
   });
 
   /**
@@ -202,13 +241,15 @@ export function createApp(deps: AppDeps) {
     const rl = await hitRateLimit(c.env.DB, `register:ip:${ipHash}`, RATE_RULES.registerPerIp, now());
     if (!rl.allowed) return c.json({ error: "rate_limited", retryAfterSec: rl.retryAfterSec }, 429);
     if (!(await verifyTurnstile(c.env.DB, c.env.TURNSTILE_SECRET, b.turnstileToken, clientIp(c), deps.fetcher))) return c.json({ error: "turnstile_failed" }, 403);
-    const cat = await c.env.DB.prepare("SELECT id FROM categories WHERE slug = ?").bind(b.categorySlug).first<{ id: number }>();
-    if (!cat) return c.json({ error: "unknown_category" }, 400);
+    const catId = await categoryIdFor(c.env.DB, b.categorySlug);
+    if (catId === "unknown") return c.json({ error: "unknown_category" }, 400);
+    const problem = await identityProblem(c.env.DB, catId, b.name, b.aliases);
+    if (problem) return c.json({ error: problem }, 400);
     let co = await c.env.DB.prepare("SELECT id FROM companies WHERE domain = ?").bind(d.domain).first<{ id: number }>();
     if (!co) {
       co = await c.env.DB
         .prepare("INSERT INTO companies (domain, name, aliases_json, category_id, consent_required_at) VALUES (?, ?, ?, ?, datetime('now')) RETURNING id")
-        .bind(d.domain, b.name, JSON.stringify(b.aliases), cat.id).first<{ id: number }>();
+        .bind(d.domain, b.name, JSON.stringify(b.aliases), catId).first<{ id: number }>();
     }
     const token = `cgv-${randomToken(18)}`;
     await c.env.DB.prepare("INSERT INTO site_challenges (token_hash, company_id, expires_at) VALUES (?, ?, ?)")
@@ -239,18 +280,49 @@ export function createApp(deps: AppDeps) {
     const used = await c.env.DB.prepare("UPDATE site_challenges SET used_at = ? WHERE token_hash = ? AND used_at IS NULL").bind(now(), hash).run();
     if (!used.meta.changes) return c.json({ error: "invalid_token" }, 400);
     const manageToken = randomToken();
+    const first = await firstVerification(c.env.DB, ch.company_id);
     await c.env.DB.prepare("UPDATE companies SET verified_at = COALESCE(verified_at, datetime('now')), manage_token_hash = ? WHERE id = ?")
       .bind(await sha256Hex(manageToken), ch.company_id).run();
-    return c.json({ manageToken, method: where, domain: d.domain });
+    const diagnosisStarted = first ? await startBrandDiagnosis(c, ch.company_id) : false;
+    return c.json({ manageToken, method: where, domain: d.domain, diagnosisStarted });
   });
+
+  async function firstVerification(db: D1Database, companyId: number) {
+    const row = await db.prepare("SELECT verified_at FROM companies WHERE id = ?").bind(companyId).first<{ verified_at: string | null }>();
+    return row !== null && row.verified_at === null;
+  }
+
+  /**
+   * 소유 확인 직후 브랜드 질문 3개 (진단). 카테고리가 없어도 돈다 → 등록 후 몇 분 안에 "이름으로 물으면 우리 사이트를 찾나"가 보인다.
+   * 소유 확인을 거쳐야만 돌므로 남의 도메인으로 비용을 쓰게 할 수 없다. 예산 상한은 Workflow 안에서.
+   */
+  async function startBrandDiagnosis(c: C, companyId: number): Promise<boolean> {
+    if (!DEFAULT_TIER_PLAN.tiers.brand.triggers.includes("on_register")) return false;
+    const co = await c.env.DB.prepare("SELECT category_id FROM companies WHERE id = ?").bind(companyId).first<{ category_id: number | null }>();
+    await deps.startMeasurement(c.env, { tier: "brand", trigger: "on_register", categoryId: co?.category_id ?? null, companyId });
+    return true;
+  }
 
   async function ownerCompany(c: C) {
     const t = bearer(c);
     if (!t) return null;
     return c.env.DB.prepare("SELECT id, domain, name, aliases_json, category_id, verified_at FROM companies WHERE manage_token_hash = ? AND verified_at IS NOT NULL")
       .bind(await sha256Hex(t))
-      .first<{ id: number; domain: string; name: string; aliases_json: string; category_id: number; verified_at: string }>();
+      .first<{ id: number; domain: string; name: string; aliases_json: string; category_id: number | null; verified_at: string }>();
   }
+
+  /** 소유 확인 후 이름·별칭 다시 정하기 (레드팀 2-4: 처음 등록한 사람이 넣은 값이 그대로 남지 않게). 점수 즉시 갱신. */
+  app.post("/api/manage/identity", async (c) => {
+    const co = await ownerCompany(c);
+    if (!co) return c.json({ error: "unauthorized" }, 401);
+    const parsed = IdentityBody.safeParse(await jsonBody(c));
+    if (!parsed.success) return c.json({ error: "invalid_input" }, 400);
+    const problem = await identityProblem(c.env.DB, co.category_id, parsed.data.name, parsed.data.aliases);
+    if (problem) return c.json({ error: problem }, 400);
+    await c.env.DB.prepare("UPDATE companies SET name = ?, aliases_json = ? WHERE id = ?").bind(parsed.data.name, JSON.stringify(parsed.data.aliases), co.id).run();
+    const score = await rescoreCompany(c.env.DB, co.id);
+    return c.json({ ok: true, total: score?.total ?? null });
+  });
 
   /** 정확도 정답 등록. 처음 등록하면 브랜드 질문 1회 (on_register) */
   app.post("/api/manage/facts", async (c) => {
@@ -336,7 +408,7 @@ export function createApp(deps: AppDeps) {
       pointsToPromotion: pointsToPromotion(s.rank, s.total),
       sampleSize: s.sample_size,
       metrics,
-      label: "API 기준 · AI 생성 답변 분석 · 실제 앱 답변과 다를 수 있음",
+      label: BASIS_LABEL.text,
       specVersion: s.spec_version,
       computedAt: s.computed_at,
     });
@@ -356,55 +428,42 @@ export function createApp(deps: AppDeps) {
     if (!co) {
       if (!screening) return c.json({ error: "not_found" }, 404);
       const sc = JSON.parse(screening.results_json) as { passed: number };
-      return c.json({ domain: d.domain, registered: false, screening: sc, provisional: provisionalScore(sc.passed), aiSearch: await searchStoredAnswers(c.env.DB, d.domain), checkedAt: screening.created_at });
+      return c.json({ domain: d.domain, registered: false, screening: sc, provisional: provisionalScore(screening.results_json), aiSearch: await searchStoredAnswers(c.env.DB, d.domain), checkedAt: screening.created_at, basis: BASIS_LABEL });
     }
-    const who = identityOf(co);
     const cat = co.category_id === null ? null : await c.env.DB.prepare("SELECT slug, name FROM categories WHERE id = ?").bind(co.category_id).first<{ slug: string; name: string }>();
     const run = co.category_id === null ? null : await c.env.DB
       .prepare("SELECT id, finished_at, model FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' ORDER BY id DESC LIMIT 1")
       .bind(co.category_id).first<{ id: number; finished_at: string; model: string }>();
-    let prompts: Array<{ prompt: string; runs: Array<{ mentioned: boolean; recommended: boolean }> }> = [];
-    let insightRows: InsightInput[] = [];
-    let answers: Array<{ prompt: string; repetition: number; text: string; citations: Array<{ url: string; title?: string }>; mentioned: boolean; recommended: boolean }> = [];
-    if (run) {
-      const { results } = await c.env.DB
-        .prepare(`SELECT r.prompt_id, r.prompt_text, r.repetition, r.text, r.citations_json, j.recommended_json
-                  FROM responses r LEFT JOIN judgements j ON j.response_id = r.id WHERE r.run_id = ? ORDER BY r.prompt_id, r.repetition`)
-        .bind(run.id).all<{ prompt_id: number; prompt_text: string; repetition: number; text: string; citations_json: string; recommended_json: string | null }>();
-      const byPrompt = new Map<number, (typeof prompts)[number]>();
-      insightRows = results.map((r) => ({ prompt: r.prompt_text, text: r.text, citationUrls: (JSON.parse(r.citations_json) as Array<{ url: string }>).map((x) => x.url), recommended: r.recommended_json === null ? null : JSON.parse(r.recommended_json) }));
-      for (const r of results) {
-        const o = observe({ promptId: String(r.prompt_id), text: r.text, citationUrls: (JSON.parse(r.citations_json) as Array<{ url: string }>).map((x) => x.url), recommended: r.recommended_json === null ? null : JSON.parse(r.recommended_json) }, who);
-        const entry = byPrompt.get(r.prompt_id) ?? { prompt: r.prompt_text, runs: [] };
-        entry.runs.push({ mentioned: o.mentioned, recommended: o.recommended });
-        byPrompt.set(r.prompt_id, entry);
-        const cites = (JSON.parse(r.citations_json) as Array<{ url: string; title?: string }>).filter((x) => typeof x.url === "string" && x.url.startsWith("https://")).map((x) => ({ url: x.url, title: x.title }));
-        answers.push({ prompt: r.prompt_text, repetition: r.repetition, text: r.text, citations: cites, mentioned: o.mentioned, recommended: o.recommended });
-      }
-      prompts = [...byPrompt.values()];
-      // 등장한 답변을 먼저 보여준다
-      answers = [...answers.filter((a) => a.mentioned), ...answers.filter((a) => !a.mentioned)];
-    }
-    // 사다리 1칸 "AI가 우리를 안다": 최근 브랜드 질문 결과 (회사별, 등록·소유자 요청 시에만 측정)
-    const brandRun = await c.env.DB.prepare("SELECT id, finished_at FROM measurement_runs WHERE company_id = ? AND tier = 'brand' AND status = 'done' ORDER BY id DESC LIMIT 1")
-      .bind(co.id).first<{ id: number; finished_at: string }>();
-    let brand: { measuredAt: string; responses: number; ownDomainCited: number; claims: { correct: number; total: number } } | null = null;
-    if (brandRun) {
-      const { results: br } = await c.env.DB.prepare("SELECT r.citations_json, j.claims_json FROM responses r LEFT JOIN judgements j ON j.response_id = r.id WHERE r.run_id = ?")
-        .bind(brandRun.id).all<{ citations_json: string; claims_json: string | null }>();
-      let own = 0, correct = 0, total = 0;
-      for (const r of br) {
-        if ((JSON.parse(r.citations_json) as Array<{ url: string }>).some((x) => isOwnDomain(x.url, co.domain))) own++;
-        for (const cl of (r.claims_json ? JSON.parse(r.claims_json) : []) as Array<{ verdict: string }>) {
-          if (cl.verdict === "correct" || cl.verdict === "wrong") total++;
-          if (cl.verdict === "correct") correct++;
-        }
-      }
-      brand = { measuredAt: brandRun.finished_at, responses: br.length, ownDomainCited: own, claims: { correct, total } };
-    }
+    type Row = { prompt_id: number; prompt_text: string; repetition: number; text: string; citations_json: string; search_json: string | null; stop_reason: string | null; recommended_json: string | null };
+    const rows: Row[] = run ? (await c.env.DB
+      .prepare(`SELECT r.prompt_id, r.prompt_text, r.repetition, r.text, r.citations_json, r.search_json, r.stop_reason, j.recommended_json
+                FROM responses r LEFT JOIN judgements j ON j.response_id = r.id WHERE r.run_id = ? ORDER BY r.prompt_id, r.repetition`)
+      .bind(run.id).all<Row>()).results : [];
+    const stored = rows.map(toStored);
+    const who = identityOf(co, await genericContext(c.env.DB, co.category_id, stored.map((x) => x.text)));
+    const byPrompt = new Map<number, { prompt: string; runs: Array<{ mentioned: boolean; recommended: boolean; usable: boolean }> }>();
+    let answers: Array<{ prompt: string; repetition: number; text: string; citations: Array<{ url: string; title?: string }>; mentioned: boolean; recommended: boolean; usable: boolean; queries: string[] }> = [];
+    const insightRows: InsightInput[] = [];
+    rows.forEach((r, i) => {
+      const st = stored[i]!;
+      const o = observe(st, who);
+      const usable = isUsable(st);
+      if (usable) insightRows.push({ prompt: r.prompt_text, text: r.text, citationUrls: st.citationUrls, recommended: st.recommended });
+      const entry = byPrompt.get(r.prompt_id) ?? { prompt: r.prompt_text, runs: [] };
+      entry.runs.push({ mentioned: o.mentioned, recommended: o.recommended, usable });
+      byPrompt.set(r.prompt_id, entry);
+      const cites = (JSON.parse(r.citations_json) as Array<{ url: string; title?: string }>).filter((x) => typeof x.url === "string" && x.url.startsWith("https://")).map((x) => ({ url: x.url, title: x.title }));
+      answers.push({ prompt: r.prompt_text, repetition: r.repetition, text: r.text, citations: cites, mentioned: o.mentioned, recommended: o.recommended, usable, queries: st.search?.queries ?? [] });
+    });
+    const prompts = [...byPrompt.values()];
+    // 등장한 답변을 먼저 보여준다
+    answers = [...answers.filter((a) => a.mentioned), ...answers.filter((a) => !a.mentioned)];
+    const diagnosis = run ? await categoryDiagnosis(c.env.DB, run.id, who) : null;
+    const brand = await brandDiagnosis(c.env.DB, co.id, co.domain);
     const s = await c.env.DB.prepare("SELECT total, ci_low, ci_high, rank, badge, sample_size, metrics_json, spec_version, scoring_version, computed_at FROM scores WHERE company_id = ? ORDER BY id DESC LIMIT 1")
       .bind(co.id).first<{ total: number; ci_low: number; ci_high: number; rank: RankId; badge: string | null; sample_size: number; metrics_json: string; spec_version: string; scoring_version: string; computed_at: string }>();
     const metrics = s ? JSON.parse(s.metrics_json) : null;
+    const hist = await scoreHistory(c.env.DB, co.id, now());
     return c.json({
       domain: d.domain,
       registered: true,
@@ -430,12 +489,17 @@ export function createApp(deps: AppDeps) {
       } : null,
       prompts,
       insights: run ? categoryInsights(insightRows, who) : null,
-      ...(await scoreHistory(c.env.DB, co.id, now())),
+      diagnosis,
+      brand,
+      ...hist,
+      // 총점 변화가 오차를 넘을 때만 "올랐어요/내렸어요" (레드팀 2-2)
+      scoreChange: s && hist.weekAgo ? compareTotals({ total: s.total, low: s.ci_low, high: s.ci_high }, { total: hist.weekAgo.total, low: hist.weekAgo.low, high: hist.weekAgo.high }) : null,
       weekly: co.category_id === null ? null : await weeklyMentions(c.env.DB, co.category_id, who),
       ladder: { brand, usecaseEnabled: DEFAULT_TIER_PLAN.tiers.usecase.enabled },
       answers: answers.slice(0, 20),
       screening: screening ? JSON.parse(screening.results_json) : null,
-      label: "API 기준 · AI 생성 답변 분석 · 실제 앱 답변과 다를 수 있음",
+      basis: { ...BASIS_LABEL, prompts: prompts.length, answers: answers.filter((a) => a.usable).length, excluded: answers.filter((a) => !a.usable).length },
+      label: BASIS_LABEL.text,
     });
   });
 
@@ -486,7 +550,7 @@ export function createApp(deps: AppDeps) {
     if (typeof body?.categorySlug !== "string") return c.json({ error: "invalid_input" }, 400);
     const cat = await c.env.DB.prepare("SELECT id FROM categories WHERE slug = ?").bind(body.categorySlug).first<{ id: number }>();
     if (!cat) return c.json({ error: "unknown_category" }, 404);
-    const id = await deps.startMeasurement(c.env, { tier: "category", trigger: "weekly", categoryId: cat.id });
+    const id = await deps.startMeasurement(c.env, { tier: "category", trigger: "weekly", categoryId: cat.id, spread: false });
     return c.json({ id }, 202);
   });
   /** 점수만 다시 계산 (채점 설정 변경 후 등). AI 호출 0 */

@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { api, explainError, type HistoryPoint, type Report as R } from "../api";
 import { AnswerText } from "../AnswerText";
 import { Breakable, Character, initialOf } from "../components/Character";
+import { BrandSection, DiagnosisSection, SearchSection } from "../components/Diagnosis";
 import { CheckRow, Seal } from "../components/Paper";
 import { ShareCard, type CardExtra } from "../components/ShareCard";
-import { CHECK_LABEL, docsItemPoints, immediateGain, tasks } from "../lib/advice";
+import { CHECK_LABEL, docsItemPoints, immediateFails, immediateGain, isScored, tasks } from "../lib/advice";
+import { changeLine, weekLine } from "../lib/diagnose";
 import { ladderSteps } from "../lib/ladder";
 import { manageStore } from "../lib/manage";
 import { revealStore } from "../lib/reveal";
@@ -32,6 +34,8 @@ export function Report({ domain }: { domain: string }) {
     dept: data?.category?.name ?? null,
     date: (data?.measuredAt ?? data?.score?.computedAt ?? new Date().toISOString()).slice(0, 10),
     quote: data?.insights?.quote?.sentence ?? null,
+    prompts: data?.basis?.prompts,
+    answers: data?.basis?.answers,
   }), [data]);
 
   if (error) {
@@ -44,11 +48,27 @@ export function Report({ domain }: { domain: string }) {
     );
   }
   if (!data) return <p className="small" aria-live="polite">불러오는 중…</p>;
+  const basisLine = basisText(data);
   if (!view) {
+    // 카테고리 측정이 아직 없는 회사: 이름 진단(브랜드 질문)과 기본기만으로 먼저 보여준다.
     return (
       <>
-        <h1 className="t1">{`${who}\n첫 측정을 기다리고 있어요`}</h1>
-        <p className="sub">매주 월요일 03시(KST)에 이 업종의 AI 답변 20개를 모아 직급을 매겨요.</p>
+        <h1 className="t1">{data.brand ? `${who}\n이름으로 물어봤어요` : `${who}\n첫 측정을 기다리고 있어요`}</h1>
+        <p className="basis">{basisLine}</p>
+        {data.brand && <BrandSection b={data.brand} name={who} />}
+        {immediateFails(data.screening).length > 0 && (
+          <section className="stack-sm" aria-labelledby="fix-first">
+            <h2 className="t2" id="fix-first">사이트에서 먼저 고칠 것</h2>
+            <div className="line-list">
+              {immediateFails(data.screening).map((c) => (
+                <div className="line-item" key={c.id}>
+                  <div><div className="ti">{CHECK_LABEL[c.id].fail}</div><div className="de">{c.detail} · 할 일: {CHECK_LABEL[c.id].fix[0]}</div></div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+        <p className="sub">{data.category ? "업종 공통 질문은 매주 월요일부터 일주일에 나눠 묻고, 끝나면 직급을 매겨요." : "업종을 고르면 업종 공통 질문으로 AI가 우리를 추천하는지도 매주 재요."}</p>
       </>
     );
   }
@@ -60,8 +80,9 @@ export function Report({ domain }: { domain: string }) {
   const todo = tasks(s, data.screening, ins);
   const nowTasks = todo.filter((t) => t.when === "즉시 반영");
   const laterTasks = todo.filter((t) => t.when !== "즉시 반영");
-  const fails = (data.screening?.checks ?? []).filter((c) => c.status === "fail" && c.id !== "listed_on_cited_sites");
-  const gain = immediateGain(s, data.screening);
+  const fails = immediateFails(data.screening);
+  const gain = immediateGain(data.screening);
+  const scoredCount = (data.screening?.checks ?? []).filter((c) => isScored(c.id)).length;
   const { steps, focus } = ladderSteps(data);
   const returning = !reveal && data.registered && !!s;
   const latestRuns = (data.prompts ?? []).flatMap((p) => p.runs);
@@ -100,6 +121,11 @@ export function Report({ domain }: { domain: string }) {
           <p className="sub">{view.line}</p>
         </div>
       )}
+      <p className="basis">{basisLine}</p>
+
+      {data.diagnosis && <DiagnosisSection d={data.diagnosis} />}
+      {data.diagnosis && <SearchSection d={data.diagnosis} />}
+      {data.brand && <BrandSection b={data.brand} name={who} />}
 
       <div className="panel">
         <div className="row">
@@ -125,10 +151,10 @@ export function Report({ domain }: { domain: string }) {
       {data.weekly?.thisWeek && (
         <section className="stack-sm" aria-labelledby="week">
           <h2 className="t2" id="week">이번 주</h2>
-          <p style={{ margin: 0, fontWeight: 600 }}>답변 {data.weekly.thisWeek.n}개 중 {data.weekly.thisWeek.k}번 나왔어요</p>
+          <p style={{ margin: 0, fontWeight: 600 }}>{weekLine(data.weekly.thisWeek)}</p>
           <p className="sub" style={{ margin: 0 }}>
-            {data.weekly.lastWeek ? `지난주는 ${data.weekly.lastWeek.n}개 중 ${data.weekly.lastWeek.k}번.` : "첫 주예요. 다음 월요일부터 지난주와 비교해요."}
-            {s && s.metrics.docs.k >= 6 ? " 기본기는 다 채워서 이제 월요일에만 올라요." : ""}
+            {changeLine(data.weekly.change, data.weekly.lastWeek)}
+            {s && s.metrics.docs.k >= s.metrics.docs.n ? " 기본기는 다 채워서 이제 매주 측정에서만 올라요." : ""}
           </p>
           {s && s.metrics.discovery.n > data.weekly.thisWeek.n && <p className="small" style={{ margin: 0 }}>점수는 한 주 결과로 흔들리지 않게 최근 측정 답변 {s.metrics.discovery.n}개를 합쳐서 매겨요.</p>}
         </section>
@@ -161,8 +187,8 @@ export function Report({ domain }: { domain: string }) {
 
       <section className="stack" aria-labelledby="monday">
         <div className="stack-sm">
-          <h2 className="t2" id="monday">월요일에 오르는 점수</h2>
-          <p className="sub" style={{ margin: 0 }}>AI 답변에 이름이 나오기 시작하면 올라요. 매주 월요일에 다시 세요.</p>
+          <h2 className="t2" id="monday">다음 측정에서 오르는 점수</h2>
+          <p className="sub" style={{ margin: 0 }}>AI 답변에 이름이 나오기 시작하면 올라요. 매주 일주일에 나눠 다시 물어요.</p>
         </div>
         {laterTasks.map((t) => (
           <div className="act" key={t.title}>
@@ -237,14 +263,14 @@ export function Report({ domain }: { domain: string }) {
             <table className="ev">
               <thead><tr><th>항목</th><th className="n">근거</th><th className="n">점수</th></tr></thead>
               <tbody>
-                <tr><td>기본기</td><td className="n">{s.metrics.docs.k}/6</td><td className="n"><b>{s.metrics.docs.points.toFixed(1)} / {s.metrics.docs.maxPoints}</b></td></tr>
+                <tr><td>기본기</td><td className="n">{s.metrics.docs.k}/{s.metrics.docs.n}</td><td className="n"><b>{s.metrics.docs.points.toFixed(1)} / {s.metrics.docs.maxPoints}</b></td></tr>
                 <tr><td>발견도</td><td className="n">{s.metrics.discovery.n}번 중 {s.metrics.discovery.k}번</td><td className="n"><b>{s.metrics.discovery.points.toFixed(1)} / {s.metrics.discovery.maxPoints}</b></td></tr>
                 <tr><td>추천도</td><td className="n">{s.metrics.recommendation.n}번 중 {s.metrics.recommendation.k}번</td><td className="n"><b>{s.metrics.recommendation.points.toFixed(1)} / {s.metrics.recommendation.maxPoints}</b></td></tr>
                 <tr><td>인용도</td><td className="n">{s.metrics.citation.n}건 중 {s.metrics.citation.k}건</td><td className="n"><b>{s.metrics.citation.points.toFixed(1)} / {s.metrics.citation.maxPoints}</b></td></tr>
                 <tr><td><b>합계</b></td><td className="n" /><td className="n"><b>{s.total.toFixed(1)} / 100</b></td></tr>
               </tbody>
             </table>
-            <p className="small">점수 범위 {Math.round(s.range.low)}~{Math.round(s.range.high)}. 직급은 범위가 기준을 확실히 넘을 때만 바뀌어요. 정확도는 총점에 넣지 않고 따로 보여줘요{s.accuracyUnverified ? " (아직 판정 전)" : `: AI가 틀리게 말한 것 ${s.metrics.accuracy.n - s.metrics.accuracy.k}건, 사실 ${s.metrics.accuracy.n}개 중`}.</p>
+            <p className="small">점수 범위 {Math.round(s.range.low)}~{Math.round(s.range.high)}. 같은 질문을 반복한 답변끼리 비슷하게 나오는 정도까지 넣어 넓게 잡았어요. 직급은 범위가 기준을 확실히 넘을 때만 바뀌어요. 정확도는 총점에 넣지 않고 따로 보여줘요{s.accuracyUnverified ? " (아직 판정 전)" : `: AI가 틀리게 말한 것 ${s.metrics.accuracy.n - s.metrics.accuracy.k}건, 사실 ${s.metrics.accuracy.n}개 중`}.</p>
           </details>
         )}
         {data.prompts && data.prompts.length > 0 && (
@@ -269,7 +295,7 @@ export function Report({ domain }: { domain: string }) {
             <summary>AI 답변 원문 {Math.min(5, data.answers!.length)}개</summary>
             {data.answers!.slice(0, 5).map((a, i) => (
               <div key={i}>
-                <p className="small">질문: {a.prompt} · {a.mentioned ? "등장" : "미등장"}{a.recommended ? " · 추천" : ""}</p>
+                <p className="small">질문: {a.prompt} · {a.usable === false ? "판단에서 뺌(잘림·검색 오류)" : a.mentioned ? "등장" : "미등장"}{a.recommended ? " · 추천" : ""}{a.queries && a.queries.length > 0 ? ` · 검색어 ${a.queries.map((q) => `“${q}”`).join(", ")}` : ""}</p>
                 <AnswerText text={a.text} citations={a.citations} />
               </div>
             ))}
@@ -277,14 +303,25 @@ export function Report({ domain }: { domain: string }) {
         )}
         {data.screening && (
           <details>
-            <summary>기본기 {data.screening.passed}/6</summary>
-            {data.screening.checks.map((c) => <CheckRow key={c.id} check={c} gain={c.id === "listed_on_cited_sites" ? undefined : `+${per.toFixed(1)}점`} />)}
+            <summary>기본기 {data.screening.passed}/{scoredCount || 4} · 참고 {(data.screening.checks.length - scoredCount) || 2}개</summary>
+            {data.screening.checks.map((c) => <CheckRow key={c.id} check={c} gain={!isScored(c.id) ? "참고" : c.id === "listed_on_cited_sites" ? undefined : `+${per.toFixed(1)}점`} />)}
+            <p className="small">수치·외부 출처 두 항목은 근거가 약해 점수에 넣지 않고 참고로만 보여줘요.</p>
           </details>
         )}
-        <p className="small">{data.label ?? "API 기준 · AI 생성 답변 분석 · 실제 앱 답변과 다를 수 있음"}{data.model ? ` · 모델 ${data.model}` : ""} · <Link to="/method">측정 방법</Link></p>
+        <p className="small">{data.basis?.text ?? data.label ?? "Claude API 기준 · AI 생성 답변 분석 · Claude 앱이나 다른 AI의 답변과 다를 수 있음"}{data.model ? ` · 모델 ${data.model}` : ""} · <Link to="/method">측정 방법</Link></p>
       </section>
     </>
   );
+}
+
+/** 화면 위쪽 기준 줄 (레드팀 2-7): 어떤 AI로, 몇 개를 물어 나온 결과인지 */
+function basisText(d: R): string {
+  const b = d.basis;
+  const parts = ["Claude API 기준"];
+  if (b?.prompts) parts.push(`질문 ${b.prompts}개`);
+  if (b?.answers) parts.push(`이번 주 답변 ${b.answers}개${b.excluded ? ` (잘린 답변 등 ${b.excluded}개 제외)` : ""}`);
+  parts.push("앱 답변과 다를 수 있음");
+  return parts.join(" · ");
 }
 
 /** 예상도 "처음부터 지금까지": 점수 선 그래프 + 기록 줄 */
@@ -321,7 +358,7 @@ function History({ points }: { points: HistoryPoint[] }) {
         {points.map((p, i) => (
           <div className="line-item" key={p.date}>
             <span className="small" style={{ width: 44, flex: "none" }}>{p.date.slice(5).replace("-", "/")}</span>
-            <span style={{ flex: 1, fontWeight: i === points.length - 1 ? 700 : 400 }}>{i === 0 ? "첫 판정 · " : ""}답변 {p.discovery.n}개 중 {p.discovery.k}번 · 기본기 {p.docs}/6</span>
+            <span style={{ flex: 1, fontWeight: i === points.length - 1 ? 700 : 400 }}>{i === 0 ? "첫 판정 · " : ""}답변 {p.discovery.n}개 중 {p.discovery.k}번 · 기본기 {p.docs}개</span>
             <span style={{ fontWeight: 600, color: i === points.length - 1 ? "#B02A17" : undefined }}>{p.total.toFixed(1)}</span>
           </div>
         ))}

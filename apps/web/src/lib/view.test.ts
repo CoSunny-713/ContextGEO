@@ -21,7 +21,7 @@ describe("view", () => {
   it("0번 나온 회사: '샘플노트는 인턴이에요' + 아직 모르는 회사", () => {
     const v = viewOf(rep(0, 8.9, "intern"), "샘플노트")!;
     expect(v.title).toBe("샘플노트는\n인턴이에요");
-    expect(v.line).toBe("AI 답변 20개에 한 번도 안 나왔어요. AI가 아직 모르는 회사예요.");
+    expect(v.line).toBe("Claude 답변 20개에 한 번도 안 나왔어요. AI가 아직 모르는 회사예요.");
     expect(v.next).toEqual({ name: "사원", points: 11.1 });
   });
   it("재방문: 한 칸 오름 + 지난주 대비 점수", () => {
@@ -32,6 +32,10 @@ describe("view", () => {
   it("두 칸 이상 오르면 칸 수를 그대로", () => {
     const v = viewOf(rep(12, 42.9, "assistant_manager", { weekAgo: { date: "2026-11-21", total: 15.8, rank: "intern", discovery: { k: 4, n: 20 }, docs: 4 } }), "샘플노트")!;
     expect(v.delta).toBe("인턴에서 두 칸 올랐어요. 지난주보다 +27.1점.");
+  });
+  it("점수 차이가 오차 범위 안이면 '+N점' 대신 '비슷해요'", () => {
+    const v = viewOf(rep(5, 21, "staff", { scoreChange: "same", weekAgo: { date: "2026-11-21", total: 18, rank: "staff", discovery: { k: 4, n: 20 }, docs: 3 } }), "샘플노트")!;
+    expect(v.delta).toBe("지난주와 비슷해요 (오차 범위 안).");
   });
   it("기록 없으면 지난주 대비 없음", () => {
     expect(viewOf(rep(5, 21, "staff"), "샘플노트")!.delta).toBeNull();

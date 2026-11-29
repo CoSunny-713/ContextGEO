@@ -1,8 +1,9 @@
-import { isOwnDomain, mentions, type CompanyIdentity } from "@geo/core";
+import { DOCS_SCORED_IDS, isOwnDomain, mentions, type CompanyIdentity } from "@geo/core";
 import { safeFetch } from "./fetcher";
 
 /**
- * 서류 전형 6항목 (판정기준 v2 2-1). AI 호출 0회, HTML을 LLM에 넣지 않는다.
+ * 기본기 점검 6항목 (판정기준 v2 2-1). AI 호출 0회, HTML을 LLM에 넣지 않는다.
+ * v4: 점수에는 4항목만 (DOCS_SCORED_IDS). "수치"·"외부 출처"는 근거가 약해 참고로만 보여준다 (레드팀 3-6).
  * 3~5번은 휴리스틱이다: "글자로 존재하는가"만 보며, 내용의 질은 판단하지 않는다.
  */
 export type CheckId = "robots_ai_bots" | "indexable" | "text_basics" | "numbers" | "sources" | "listed_on_cited_sites";
@@ -112,7 +113,13 @@ export function checkListedOnCitedSites(who: CompanyIdentity, snippets: CitedSni
     : { id: "listed_on_cited_sites", status: "fail", detail: "AI가 이 카테고리에서 인용하는 외부 사이트에 아직 없음" };
 }
 
-export interface ScreeningResult { domain: string; passed: number; checks: CheckResult[]; fetchError?: string }
+/** passed = 점수에 들어가는 항목 중 통과 수 (0~4). scored = 그 항목 id */
+export interface ScreeningResult { domain: string; passed: number; scored: string[]; checks: CheckResult[]; fetchError?: string }
+
+const SCORED: readonly string[] = DOCS_SCORED_IDS;
+function result(domain: string, checks: CheckResult[], fetchError?: string): ScreeningResult {
+  return { domain, passed: checks.filter((c) => c.status === "pass" && SCORED.includes(c.id)).length, scored: [...SCORED], checks, ...(fetchError ? { fetchError } : {}) };
+}
 
 export async function runScreening(
   who: CompanyIdentity,
@@ -137,7 +144,7 @@ export async function runScreening(
     const reason = home.ok ? `http_${home.page.status}` : home.reason;
     for (const id of ["indexable", "text_basics", "numbers", "sources"] as const) checks.push({ id, status: "unknown", detail: `홈페이지를 읽지 못함 (${reason})` });
     checks.push(checkListedOnCitedSites(who, citedSnippets));
-    return { domain: who.domain, passed: checks.filter((c) => c.status === "pass").length, checks, fetchError: reason };
+    return result(who.domain, checks, reason);
   }
   const html = home.page.body;
   const text = htmlToText(html);
@@ -146,5 +153,5 @@ export async function runScreening(
   checks.push(checkNumbers(text));
   checks.push(checkSources(html, who.domain));
   checks.push(checkListedOnCitedSites(who, citedSnippets));
-  return { domain: who.domain, passed: checks.filter((c) => c.status === "pass").length, checks };
+  return result(who.domain, checks);
 }

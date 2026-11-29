@@ -62,6 +62,8 @@ describe("runScreening", () => {
     const f = (async (u: RequestInfo | URL) => String(u).endsWith("/robots.txt") ? new Response("User-agent: *\nDisallow: /admin") : new Response(html)) as typeof fetch;
     const r = await runScreening({ name: "x", aliases: [], domain: "x.com" }, null, f);
     expect(r.checks.map((c) => c.status)).toEqual(["pass", "pass", "pass", "pass", "pass", "unknown"]);
-    expect(r.passed).toBe(5);
+    // 점수 항목 4개(robots·색인·본문 글자·외부 등재) 중 통과 3, 외부 등재는 측정 데이터 없음. 수치·출처는 참고
+    expect(r.passed).toBe(3);
+    expect(r.scored).toEqual(["robots_ai_bots", "indexable", "text_basics", "listed_on_cited_sites"]);
   });
 });
