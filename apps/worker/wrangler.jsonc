@@ -4,7 +4,7 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  "assets": { "directory": "../web/dist", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "assets": { "directory": "../web/dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/c/*"] },
   "d1_databases": [
     { "binding": "DB", "database_name": "context-geo", "database_id": "REPLACE_AFTER_wrangler_d1_create", "migrations_dir": "migrations" }
   ],

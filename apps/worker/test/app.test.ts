@@ -237,6 +237,27 @@ describe("리포트·카테고리", () => {
     expect(rep.score).not.toBeNull();
     expect(rep.answers.length).toBeLessThanOrEqual(20);
   });
+  it("실측 근거: 우리 대신 추천된 이름·인용 사이트·실제 문장, 사다리 상태", async () => {
+    const db = t.d1;
+    await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v3.0', 'm', 'done', datetime('now'))").run();
+    const rows = [
+      ["다글로를 추천합니다. 뉴코는 한국어 요약이 좋습니다.", '[{"url":"https://review.kr/a"}]', '["다글로","뉴코"]'],
+      ["다글로, 클로바노트를 추천합니다.", '[{"url":"https://review.kr/b"},{"url":"https://newco.kr/"}]', '["다글로","클로바노트"]'],
+    ];
+    for (const [i, [text, cites, reco]] of rows.entries()) {
+      await db.prepare("INSERT INTO responses (id, run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd) VALUES (?, 1, 1, ?, '회의록 AI 추천해줘', 'm', 'end_turn', ?, ?, '{}', 0)").bind(i + 1, i + 1, text, cites).run();
+      await db.prepare("INSERT INTO judgements (response_id, judge_model, recommended_json) VALUES (?, 'm', ?)").bind(i + 1, reco).run();
+    }
+    const rep = (await (await t.call("GET", "/api/companies/newco.kr/report")).json()) as {
+      insights: { total: number; alsoRecommended: Array<{ name: string; count: number }>; citedSites: Array<{ host: string; count: number; ours: boolean }>; quote: { sentence: string } | null };
+      ladder: { usecaseEnabled: boolean; brand: unknown };
+    };
+    expect(rep.insights.total).toBe(2);
+    expect(rep.insights.alsoRecommended).toEqual([{ name: "다글로", count: 2 }, { name: "클로바노트", count: 1 }]);
+    expect(rep.insights.citedSites).toEqual([{ host: "review.kr", count: 2, ours: false }, { host: "newco.kr", count: 1, ours: true }]);
+    expect(rep.insights.quote?.sentence).toBe("뉴코는 한국어 요약이 좋습니다.");
+    expect(rep.ladder).toEqual({ brand: null, usecaseEnabled: false });
+  });
 });
 
 describe("로그에 토큰 없음", () => {

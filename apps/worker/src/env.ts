@@ -2,6 +2,8 @@ import type { BudgetCounter } from "./budget-do";
 
 export interface Env {
   DB: D1Database;
+  /** Workers static assets (apps/web/dist) */
+  ASSETS?: Fetcher;
   BUDGET: DurableObjectNamespace<BudgetCounter>;
   MEASURE_WORKFLOW: Workflow;
   /** Anthropic 키. Cloudflare Secret으로만 존재한다 (wrangler secret put GEO_CLAUDE_KEY). */

@@ -21,6 +21,15 @@ export interface Score {
   scoringVersion: string;
   computedAt: string;
 }
+export interface Insights {
+  total: number;
+  judged: number;
+  alsoRecommended: { name: string; count: number }[];
+  citedSites: { host: string; count: number; ours: boolean }[];
+  withCitations: number;
+  quote: { prompt: string; sentence: string } | null;
+}
+export interface BrandStage { measuredAt: string; responses: number; ownDomainCited: number; claims: { correct: number; total: number } }
 export interface Answer { prompt: string; repetition: number; text: string; citations: { url: string; title?: string }[]; mentioned: boolean; recommended: boolean }
 export interface Report {
   domain: string;
@@ -33,6 +42,8 @@ export interface Report {
   score?: Score | null;
   prompts?: { prompt: string; runs: { mentioned: boolean; recommended: boolean }[] }[];
   answers?: Answer[];
+  insights?: Insights | null;
+  ladder?: { brand: BrandStage | null; usecaseEnabled: boolean };
   screening: Screening | null;
   label?: string;
 }

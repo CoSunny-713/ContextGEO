@@ -24,3 +24,14 @@
 | 서류 6번 | 카테고리 측정 인용(제목·인용문)에 회사가 나오면 통과, 데이터 없으면 "확인 불가" | [제안] |
 | 메일 발송 | 미정 (H7). 설정 전엔 등록 API가 503 | — |
 | 런타임 라이선스 | MIT, Apache-2.0, Unlicense(fast-sha256) | `scripts/check-licenses.mjs` |
+
+## 2026-11-29 결과 화면 v3 (공유·실질 도움)
+- 사용자 피드백: slop은 줄었지만 매력 부족 → 결과를 콘텐츠처럼 공유하고 싶게, 실제 개선 지점을 찾아주게. 배포 보류.
+- 새 화면 요소는 전부 기존 측정값의 셈: 우리 대신 추천된 이름(재검증된 추천 목록), AI가 인용한 사이트(응답당 1회), 우리 이름이 나온 실제 문장. 순위 숫자는 쓰지 않는다.
+- 할 일의 근거 강도·출처 (planning/0퍼센트리스크 문서 3장에서 가져옴, 이 PR에서 재확인하지 않음):
+  - 크롤링: Brave 검색 크롤러 도움말 https://safe.search.brave.com/help/brave-search-crawler (A, 규칙)
+  - 사실 정리 페이지: Seer Interactive 2026-11-10 https://www.seerinteractive.com/insights/llms.txt-vs-ai-info-page (B, 통제군 없음)
+  - 외부 언급: Ahrefs 2025-05-26 https://ahrefs.com/blog/ai-overview-brand-correlation/ (A, 상관·Google AI Overviews 대상)
+  - 인용구·통계·출처: GEO 논문 arXiv 2311.09735 (A, 시뮬레이션, 이미 검색에 잡힌 페이지 기준) → AI 답변에 아직 없는 회사에는 뒤로 보냄
+- 3단 사다리는 화면에 "단계"로만 표시. 용도 칸은 tiers.ts에서 꺼져 있어 "준비 중". 점수 방식은 v3 그대로 (사다리 배점은 파일럿 후 결정).
+- 링크 미리보기: /c/:domain은 Worker가 index.html에 회사별 og 문구를 넣는다. 소유 확인 전엔 이름 대신 도메인. 이미지는 일반 문구 정적 og.png (회사별 이미지는 workers-og 등 WASM 번들 필요해 보류).

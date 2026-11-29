@@ -1,9 +1,10 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { DEFAULT_TIER_PLAN, RANKS, displayTitle, observe, pointsToPromotion, type RankId } from "@geo/core";
+import { categoryInsights, DEFAULT_TIER_PLAN, isOwnDomain, RANKS, displayTitle, observe, pointsToPromotion, type InsightInput, type RankId } from "@geo/core";
 import { randomToken, saltedHash, sha256Hex } from "./crypto";
 import type { Env } from "./env";
 import { normalizeDomainInput } from "./fetcher";
+import { injectMeta, reportMeta } from "./og";
 import { MailNotConfigured, type MailSender } from "./mail";
 import { hitRateLimit, RATE_RULES } from "./ratelimit";
 import { runScreening } from "./screening";
@@ -361,6 +362,7 @@ export function createApp(deps: AppDeps) {
       .prepare("SELECT id, finished_at, model FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' ORDER BY id DESC LIMIT 1")
       .bind(co.category_id).first<{ id: number; finished_at: string; model: string }>();
     let prompts: Array<{ prompt: string; runs: Array<{ mentioned: boolean; recommended: boolean }> }> = [];
+    let insightRows: InsightInput[] = [];
     let answers: Array<{ prompt: string; repetition: number; text: string; citations: Array<{ url: string; title?: string }>; mentioned: boolean; recommended: boolean }> = [];
     if (run) {
       const { results } = await c.env.DB
@@ -368,6 +370,7 @@ export function createApp(deps: AppDeps) {
                   FROM responses r LEFT JOIN judgements j ON j.response_id = r.id WHERE r.run_id = ? ORDER BY r.prompt_id, r.repetition`)
         .bind(run.id).all<{ prompt_id: number; prompt_text: string; repetition: number; text: string; citations_json: string; recommended_json: string | null }>();
       const byPrompt = new Map<number, (typeof prompts)[number]>();
+      insightRows = results.map((r) => ({ prompt: r.prompt_text, text: r.text, citationUrls: (JSON.parse(r.citations_json) as Array<{ url: string }>).map((x) => x.url), recommended: r.recommended_json === null ? null : JSON.parse(r.recommended_json) }));
       for (const r of results) {
         const o = observe({ promptId: String(r.prompt_id), text: r.text, citationUrls: (JSON.parse(r.citations_json) as Array<{ url: string }>).map((x) => x.url), recommended: r.recommended_json === null ? null : JSON.parse(r.recommended_json) }, who);
         const entry = byPrompt.get(r.prompt_id) ?? { prompt: r.prompt_text, runs: [] };
@@ -379,6 +382,23 @@ export function createApp(deps: AppDeps) {
       prompts = [...byPrompt.values()];
       // 등장한 답변을 먼저 보여준다
       answers = [...answers.filter((a) => a.mentioned), ...answers.filter((a) => !a.mentioned)];
+    }
+    // 사다리 1칸 "AI가 우리를 안다": 최근 브랜드 질문 결과 (회사별, 등록·소유자 요청 시에만 측정)
+    const brandRun = await c.env.DB.prepare("SELECT id, finished_at FROM measurement_runs WHERE company_id = ? AND tier = 'brand' AND status = 'done' ORDER BY id DESC LIMIT 1")
+      .bind(co.id).first<{ id: number; finished_at: string }>();
+    let brand: { measuredAt: string; responses: number; ownDomainCited: number; claims: { correct: number; total: number } } | null = null;
+    if (brandRun) {
+      const { results: br } = await c.env.DB.prepare("SELECT r.citations_json, j.claims_json FROM responses r LEFT JOIN judgements j ON j.response_id = r.id WHERE r.run_id = ?")
+        .bind(brandRun.id).all<{ citations_json: string; claims_json: string | null }>();
+      let own = 0, correct = 0, total = 0;
+      for (const r of br) {
+        if ((JSON.parse(r.citations_json) as Array<{ url: string }>).some((x) => isOwnDomain(x.url, co.domain))) own++;
+        for (const cl of (r.claims_json ? JSON.parse(r.claims_json) : []) as Array<{ verdict: string }>) {
+          if (cl.verdict === "correct" || cl.verdict === "wrong") total++;
+          if (cl.verdict === "correct") correct++;
+        }
+      }
+      brand = { measuredAt: brandRun.finished_at, responses: br.length, ownDomainCited: own, claims: { correct, total } };
     }
     const s = await c.env.DB.prepare("SELECT total, ci_low, ci_high, rank, badge, sample_size, metrics_json, spec_version, scoring_version, computed_at FROM scores WHERE company_id = ? ORDER BY id DESC LIMIT 1")
       .bind(co.id).first<{ total: number; ci_low: number; ci_high: number; rank: RankId; badge: string | null; sample_size: number; metrics_json: string; spec_version: string; scoring_version: string; computed_at: string }>();
@@ -407,9 +427,41 @@ export function createApp(deps: AppDeps) {
         computedAt: s.computed_at,
       } : null,
       prompts,
+      insights: run ? categoryInsights(insightRows, who) : null,
+      ladder: { brand, usecaseEnabled: DEFAULT_TIER_PLAN.tiers.usecase.enabled },
       answers: answers.slice(0, 20),
       screening: screening ? JSON.parse(screening.results_json) : null,
       label: "API 기준 · AI 생성 답변 분석 · 실제 앱 답변과 다를 수 있음",
+    });
+  });
+
+  /** 평가표 HTML: SPA index.html에 회사별 링크 미리보기 문구를 넣는다 (Threads·LinkedIn 공유용) */
+  app.get("/c/:domain", async (c) => {
+    if (!c.env.ASSETS) return c.notFound();
+    const page = await c.env.ASSETS.fetch(new Request(new URL("/", c.req.url)));
+    const html = await page.text();
+    const d = normalizeDomainInput(c.req.param("domain"), c.env.SELF_DOMAIN);
+    let meta = null;
+    if (d.ok) {
+      const row = await c.env.DB.prepare(
+        `SELECT co.name, co.verified_at, ca.name AS category, s.rank, s.metrics_json
+         FROM companies co LEFT JOIN categories ca ON ca.id = co.category_id
+         LEFT JOIN scores s ON s.id = (SELECT id FROM scores WHERE company_id = co.id ORDER BY id DESC LIMIT 1)
+         WHERE co.domain = ?`,
+      ).bind(d.domain).first<{ name: string; verified_at: string | null; category: string | null; rank: RankId | null; metrics_json: string | null }>();
+      const m = row?.metrics_json ? (JSON.parse(row.metrics_json) as { discovery: { k: number; n: number } }) : null;
+      meta = reportMeta({
+        domain: d.domain,
+        displayName: row?.verified_at ? row.name : d.domain,
+        rankName: row?.rank ? RANKS.find((r) => r.id === row.rank)?.name ?? null : null,
+        discovery: m ? { k: m.discovery.k, n: m.discovery.n } : null,
+        category: row?.category ?? null,
+        origin: new URL(c.req.url).origin,
+      });
+    }
+    return new Response(meta ? injectMeta(html, meta) : html, {
+      status: 200,
+      headers: { "content-type": "text/html; charset=utf-8", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin", "cache-control": "public, max-age=300" },
     });
   });
 
