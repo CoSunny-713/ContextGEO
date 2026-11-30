@@ -11,13 +11,16 @@ export interface ScoringConfig {
 }
 
 export const DEFAULT_SCORING: ScoringConfig = {
-  version: "s1-provisional", // [임시값] 파일럿 대조군으로 보정 전
+  // s2 (2026-11-29 사용자 결정): 정확도를 총점에서 뺌. 정답을 회사가 직접 정해 맞춰 넣으면 100%가 되고,
+  // 등장 0번이어도 기본기+정확도만으로 대리(35)에 닿았다 (레드팀 2-6). 정확도는 "AI가 틀리게 말한 것 N건"으로 따로 보여준다.
+  // 나머지 네 지표는 s1의 비율(10:30:20:15)을 정수로 반올림해 100점에 맞춤 → 기존 "정확도 미확인 환산"과 지표별 0.4점 이내 차이.
+  version: "s2-provisional", // [임시값] 파일럿 대조군으로 보정 전
   metrics: {
-    docs: { weight: 10, fullAt: 1.0, label: "서류" },
-    discovery: { weight: 30, fullAt: 0.5, label: "발견도" },
-    recommendation: { weight: 20, fullAt: 0.4, label: "추천도" },
-    accuracy: { weight: 25, fullAt: 1.0, label: "정확도" },
-    citation: { weight: 15, fullAt: 0.3, label: "인용도" },
+    docs: { weight: 13, fullAt: 1.0, label: "기본기" },
+    discovery: { weight: 40, fullAt: 0.5, label: "발견도" },
+    recommendation: { weight: 27, fullAt: 0.4, label: "추천도" },
+    accuracy: { weight: 0, fullAt: 1.0, label: "정확도 (총점 제외)" },
+    citation: { weight: 20, fullAt: 0.3, label: "인용도" },
   },
 };
 

@@ -83,10 +83,10 @@ export function nicknameFor(percentiles: Partial<Record<Exclude<MetricKey, "docs
   return { nickname: NICKNAMES[best[0]], strongest: best[0], weakest: worst[0] };
 }
 
-/** 직급 표시 문구. 발견 0% → "서류 전형 중 N/6" (판정기준 v2 2-2, 실행계획 P1-3) */
+/**
+ * 직급 표시 문구. 2026-11-29 예상도(사용자 승인)부터 발견 0%여도 직급 이름("인턴")을 그대로 쓴다.
+ * "서류 전형 중 N/6" 표기는 폐기, 사이트 점검은 "기본기 N/6"으로 따로 보여준다.
+ */
 export function displayTitle(args: { discoveryZero: boolean; docsPassed: number; rank: RankId }): string {
-  if (args.discoveryZero) {
-    return args.docsPassed >= 6 ? "서류 합격 · 인턴 발령 대기" : `서류 전형 중 · ${args.docsPassed}/6`;
-  }
   return RANKS[indexOf(args.rank)]!.name;
 }

@@ -4,14 +4,14 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  "assets": { "directory": "../web/dist", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "assets": { "directory": "../web/dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/c/*"] },
   "d1_databases": [
     { "binding": "DB", "database_name": "context-geo", "database_id": "REPLACE_AFTER_wrangler_d1_create", "migrations_dir": "migrations" }
   ],
   "durable_objects": { "bindings": [{ "name": "BUDGET", "class_name": "BudgetCounter" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BudgetCounter"] }],
   "workflows": [{ "name": "measure", "binding": "MEASURE_WORKFLOW", "class_name": "MeasureWorkflow" }],
-  "triggers": { "crons": ["0 18 * * SUN"] },
+  "triggers": { "crons": ["0 18 * * SUN", "0 19 * * *"] },
   "vars": { "DAILY_CAP_USD": "1", "MONTHLY_CAP_USD": "9", "SELF_DOMAIN": "" }
   // Secrets (wrangler secret put): GEO_CLAUDE_KEY, TURNSTILE_SECRET, ADMIN_TOKEN, HASH_SALT
 }

@@ -42,9 +42,9 @@ export interface MetricResult {
 export interface ScoreResult {
   specVersion: string;
   scoringVersion: string;
-  /** 100점 만점 기준 총점. 정확도 보류 시 나머지 지표 합을 (100 - 정확도 배점)으로 나눠 100점으로 환산 */
+  /** 100점 만점 기준 총점. 정확도는 배점 0(s2부터 총점 제외)이라 총점에 영향 없음 */
   total: number;
-  /** 정확도가 보류(소유 미확인·주장 부족)라 나머지 지표로 다시 나눴는가 → 화면에 "정확도 미확인" 표시 */
+  /** 정확도 판정이 없는가(소유 미확인·주장 부족). 총점과 무관, "틀리게 말한 것 N건" 표시 여부에만 씀 */
   accuracyUnverified: boolean;
   /** 질문 단위 부트스트랩 95% */
   ci: Interval;
@@ -88,7 +88,10 @@ function computePoint(cfg: ScoringConfig, input: ScoreInput): Record<MetricKey, 
   };
 }
 
-/** 총점 (100점 환산). 정확도 보류면 나머지 배점 합으로 나눠 100점으로 다시 나눈다. */
+/**
+ * 총점 (100점 환산). 보류된 지표는 나머지 배점 합으로 나눠 다시 환산한다.
+ * s2 배점에선 보류될 수 있는 지표가 정확도(배점 0)뿐이라 사실상 단순 합.
+ */
 function sum(m: Record<MetricKey, MetricResult>): number {
   const keys = Object.keys(m) as MetricKey[];
   const raw = keys.reduce((s, k) => s + m[k].points, 0);

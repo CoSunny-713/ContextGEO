@@ -1,13 +1,14 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { DEFAULT_TIER_PLAN, RANKS, displayTitle, pointsToPromotion, type RankId } from "@geo/core";
+import { categoryInsights, DEFAULT_TIER_PLAN, isOwnDomain, RANKS, displayTitle, observe, pointsToPromotion, type InsightInput, type RankId } from "@geo/core";
 import { randomToken, saltedHash, sha256Hex } from "./crypto";
 import type { Env } from "./env";
 import { normalizeDomainInput } from "./fetcher";
+import { injectMeta, reportMeta } from "./og";
 import { MailNotConfigured, type MailSender } from "./mail";
 import { hitRateLimit, RATE_RULES } from "./ratelimit";
 import { runScreening } from "./screening";
-import { categoryCitedSnippets, identityOf, rescoreCompany } from "./scoring";
+import { categoryCitedSnippets, identityOf, provisionalScore, rescoreCategory, rescoreCompany, scoreHistory, searchStoredAnswers, weeklyMentions } from "./scoring";
 import { verifyTurnstile } from "./turnstile";
 import { siteHasToken, VERIFY_FILE_PATH, VERIFY_META_NAME } from "./siteverify";
 import type { RunRequest } from "./engine";
@@ -120,14 +121,14 @@ export function createApp(deps: AppDeps) {
     const cached = await c.env.DB.prepare("SELECT passed, results_json, created_at FROM screenings WHERE domain = ? ORDER BY id DESC LIMIT 1")
       .bind(d.domain).first<{ passed: number; results_json: string; created_at: string }>();
     if (cached && now() - Date.parse(`${cached.created_at}Z`) < SCREEN_CACHE_MS) {
-      return c.json({ domain: d.domain, cached: true, ...JSON.parse(cached.results_json) });
+      return c.json({ domain: d.domain, cached: true, ...JSON.parse(cached.results_json), provisional: provisionalScore(cached.passed), aiSearch: await searchStoredAnswers(c.env.DB, d.domain) });
     }
     const company = await c.env.DB.prepare("SELECT id, domain, name, aliases_json, category_id, verified_at FROM companies WHERE domain = ?")
       .bind(d.domain).first<{ id: number; domain: string; name: string; aliases_json: string; category_id: number | null; verified_at: string | null }>();
     const who = company ? identityOf(company) : { name: d.domain.split(".")[0]!, aliases: [], domain: d.domain };
     const result = await runScreening(who, await categoryCitedSnippets(c.env.DB, company?.category_id ?? null), deps.fetcher);
     await c.env.DB.prepare("INSERT INTO screenings (domain, passed, results_json) VALUES (?, ?, ?)").bind(d.domain, result.passed, JSON.stringify(result)).run();
-    return c.json({ cached: false, ...result });
+    return c.json({ cached: false, ...result, provisional: provisionalScore(result.passed), aiSearch: await searchStoredAnswers(c.env.DB, d.domain) });
   });
 
   /** 회사 등록 → 같은 도메인 이메일로 매직 링크 */
@@ -183,7 +184,8 @@ export function createApp(deps: AppDeps) {
     const manageToken = randomToken();
     await c.env.DB.prepare("UPDATE companies SET verified_at = COALESCE(verified_at, datetime('now')), owner_email = ?, manage_token_hash = ? WHERE id = ?")
       .bind(link.email, await sha256Hex(manageToken), link.company_id).run();
-    return c.json({ manageToken });
+    const co = await c.env.DB.prepare("SELECT domain FROM companies WHERE id = ?").bind(link.company_id).first<{ domain: string }>();
+    return c.json({ manageToken, domain: co?.domain });
   });
 
   /**
@@ -239,7 +241,7 @@ export function createApp(deps: AppDeps) {
     const manageToken = randomToken();
     await c.env.DB.prepare("UPDATE companies SET verified_at = COALESCE(verified_at, datetime('now')), manage_token_hash = ? WHERE id = ?")
       .bind(await sha256Hex(manageToken), ch.company_id).run();
-    return c.json({ manageToken, method: where });
+    return c.json({ manageToken, method: where, domain: d.domain });
   });
 
   async function ownerCompany(c: C) {
@@ -328,7 +330,7 @@ export function createApp(deps: AppDeps) {
       rank: s.rank,
       rankName: RANKS.find((r) => r.id === s.rank)?.name,
       accuracyUnverified: metrics.accuracy.pending === true,
-      accuracyNote: metrics.accuracy.pending ? "정확도 미확인: 소유 확인 전이거나 판정할 주장이 부족해 나머지 지표로 100점 환산" : null,
+      accuracyNote: "정확도는 총점에 넣지 않고 'AI가 틀리게 말한 것 N건'으로 따로 보여줌 (배점 s2)",
       title: displayTitle({ discoveryZero: metrics.discovery.k === 0, docsPassed: metrics.docs.k, rank: s.rank }),
       badge: s.badge,
       pointsToPromotion: pointsToPromotion(s.rank, s.total),
@@ -338,6 +340,139 @@ export function createApp(deps: AppDeps) {
       specVersion: s.spec_version,
       computedAt: s.computed_at,
     });
+  });
+
+  /**
+   * 공개 리포트: 점수 + 이번 주(최신) 카테고리 측정의 질문별 등장/추천 + 답변 원문 + 최신 서류 결과.
+   * AI 답변은 텍스트 그대로 내려주고, 화면이 텍스트로만 렌더링한다. citation은 https만.
+   */
+  app.get("/api/companies/:domain/report", async (c) => {
+    const d = normalizeDomainInput(c.req.param("domain"), c.env.SELF_DOMAIN);
+    if (!d.ok) return c.json({ error: d.reason }, 400);
+    const co = await c.env.DB.prepare("SELECT id, domain, name, aliases_json, category_id, verified_at FROM companies WHERE domain = ?")
+      .bind(d.domain).first<{ id: number; domain: string; name: string; aliases_json: string; category_id: number | null; verified_at: string | null }>();
+    const screening = await c.env.DB.prepare("SELECT results_json, created_at FROM screenings WHERE domain = ? ORDER BY id DESC LIMIT 1")
+      .bind(d.domain).first<{ results_json: string; created_at: string }>();
+    if (!co) {
+      if (!screening) return c.json({ error: "not_found" }, 404);
+      const sc = JSON.parse(screening.results_json) as { passed: number };
+      return c.json({ domain: d.domain, registered: false, screening: sc, provisional: provisionalScore(sc.passed), aiSearch: await searchStoredAnswers(c.env.DB, d.domain), checkedAt: screening.created_at });
+    }
+    const who = identityOf(co);
+    const cat = co.category_id === null ? null : await c.env.DB.prepare("SELECT slug, name FROM categories WHERE id = ?").bind(co.category_id).first<{ slug: string; name: string }>();
+    const run = co.category_id === null ? null : await c.env.DB
+      .prepare("SELECT id, finished_at, model FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' ORDER BY id DESC LIMIT 1")
+      .bind(co.category_id).first<{ id: number; finished_at: string; model: string }>();
+    let prompts: Array<{ prompt: string; runs: Array<{ mentioned: boolean; recommended: boolean }> }> = [];
+    let insightRows: InsightInput[] = [];
+    let answers: Array<{ prompt: string; repetition: number; text: string; citations: Array<{ url: string; title?: string }>; mentioned: boolean; recommended: boolean }> = [];
+    if (run) {
+      const { results } = await c.env.DB
+        .prepare(`SELECT r.prompt_id, r.prompt_text, r.repetition, r.text, r.citations_json, j.recommended_json
+                  FROM responses r LEFT JOIN judgements j ON j.response_id = r.id WHERE r.run_id = ? ORDER BY r.prompt_id, r.repetition`)
+        .bind(run.id).all<{ prompt_id: number; prompt_text: string; repetition: number; text: string; citations_json: string; recommended_json: string | null }>();
+      const byPrompt = new Map<number, (typeof prompts)[number]>();
+      insightRows = results.map((r) => ({ prompt: r.prompt_text, text: r.text, citationUrls: (JSON.parse(r.citations_json) as Array<{ url: string }>).map((x) => x.url), recommended: r.recommended_json === null ? null : JSON.parse(r.recommended_json) }));
+      for (const r of results) {
+        const o = observe({ promptId: String(r.prompt_id), text: r.text, citationUrls: (JSON.parse(r.citations_json) as Array<{ url: string }>).map((x) => x.url), recommended: r.recommended_json === null ? null : JSON.parse(r.recommended_json) }, who);
+        const entry = byPrompt.get(r.prompt_id) ?? { prompt: r.prompt_text, runs: [] };
+        entry.runs.push({ mentioned: o.mentioned, recommended: o.recommended });
+        byPrompt.set(r.prompt_id, entry);
+        const cites = (JSON.parse(r.citations_json) as Array<{ url: string; title?: string }>).filter((x) => typeof x.url === "string" && x.url.startsWith("https://")).map((x) => ({ url: x.url, title: x.title }));
+        answers.push({ prompt: r.prompt_text, repetition: r.repetition, text: r.text, citations: cites, mentioned: o.mentioned, recommended: o.recommended });
+      }
+      prompts = [...byPrompt.values()];
+      // 등장한 답변을 먼저 보여준다
+      answers = [...answers.filter((a) => a.mentioned), ...answers.filter((a) => !a.mentioned)];
+    }
+    // 사다리 1칸 "AI가 우리를 안다": 최근 브랜드 질문 결과 (회사별, 등록·소유자 요청 시에만 측정)
+    const brandRun = await c.env.DB.prepare("SELECT id, finished_at FROM measurement_runs WHERE company_id = ? AND tier = 'brand' AND status = 'done' ORDER BY id DESC LIMIT 1")
+      .bind(co.id).first<{ id: number; finished_at: string }>();
+    let brand: { measuredAt: string; responses: number; ownDomainCited: number; claims: { correct: number; total: number } } | null = null;
+    if (brandRun) {
+      const { results: br } = await c.env.DB.prepare("SELECT r.citations_json, j.claims_json FROM responses r LEFT JOIN judgements j ON j.response_id = r.id WHERE r.run_id = ?")
+        .bind(brandRun.id).all<{ citations_json: string; claims_json: string | null }>();
+      let own = 0, correct = 0, total = 0;
+      for (const r of br) {
+        if ((JSON.parse(r.citations_json) as Array<{ url: string }>).some((x) => isOwnDomain(x.url, co.domain))) own++;
+        for (const cl of (r.claims_json ? JSON.parse(r.claims_json) : []) as Array<{ verdict: string }>) {
+          if (cl.verdict === "correct" || cl.verdict === "wrong") total++;
+          if (cl.verdict === "correct") correct++;
+        }
+      }
+      brand = { measuredAt: brandRun.finished_at, responses: br.length, ownDomainCited: own, claims: { correct, total } };
+    }
+    const s = await c.env.DB.prepare("SELECT total, ci_low, ci_high, rank, badge, sample_size, metrics_json, spec_version, scoring_version, computed_at FROM scores WHERE company_id = ? ORDER BY id DESC LIMIT 1")
+      .bind(co.id).first<{ total: number; ci_low: number; ci_high: number; rank: RankId; badge: string | null; sample_size: number; metrics_json: string; spec_version: string; scoring_version: string; computed_at: string }>();
+    const metrics = s ? JSON.parse(s.metrics_json) : null;
+    return c.json({
+      domain: d.domain,
+      registered: true,
+      name: co.verified_at ? co.name : null,
+      verified: co.verified_at !== null,
+      category: cat,
+      measuredAt: run?.finished_at ?? null,
+      model: run?.model ?? null,
+      score: s && metrics ? {
+        total: s.total,
+        range: { low: s.ci_low, high: s.ci_high },
+        rank: s.rank,
+        rankName: RANKS.find((r) => r.id === s.rank)?.name,
+        title: displayTitle({ discoveryZero: metrics.discovery.k === 0, docsPassed: metrics.docs.k, rank: s.rank }),
+        badge: s.badge,
+        pointsToPromotion: pointsToPromotion(s.rank, s.total),
+        sampleSize: s.sample_size,
+        accuracyUnverified: metrics.accuracy.pending === true,
+        metrics,
+        specVersion: s.spec_version,
+        scoringVersion: s.scoring_version,
+        computedAt: s.computed_at,
+      } : null,
+      prompts,
+      insights: run ? categoryInsights(insightRows, who) : null,
+      ...(await scoreHistory(c.env.DB, co.id, now())),
+      weekly: co.category_id === null ? null : await weeklyMentions(c.env.DB, co.category_id, who),
+      ladder: { brand, usecaseEnabled: DEFAULT_TIER_PLAN.tiers.usecase.enabled },
+      answers: answers.slice(0, 20),
+      screening: screening ? JSON.parse(screening.results_json) : null,
+      label: "API 기준 · AI 생성 답변 분석 · 실제 앱 답변과 다를 수 있음",
+    });
+  });
+
+  /** 평가표 HTML: SPA index.html에 회사별 링크 미리보기 문구를 넣는다 (Threads·LinkedIn 공유용) */
+  app.get("/c/:domain", async (c) => {
+    if (!c.env.ASSETS) return c.notFound();
+    const page = await c.env.ASSETS.fetch(new Request(new URL("/", c.req.url)));
+    const html = await page.text();
+    const d = normalizeDomainInput(c.req.param("domain"), c.env.SELF_DOMAIN);
+    let meta = null;
+    if (d.ok) {
+      const row = await c.env.DB.prepare(
+        `SELECT co.name, co.verified_at, ca.name AS category, s.rank, s.metrics_json
+         FROM companies co LEFT JOIN categories ca ON ca.id = co.category_id
+         LEFT JOIN scores s ON s.id = (SELECT id FROM scores WHERE company_id = co.id ORDER BY id DESC LIMIT 1)
+         WHERE co.domain = ?`,
+      ).bind(d.domain).first<{ name: string; verified_at: string | null; category: string | null; rank: RankId | null; metrics_json: string | null }>();
+      const m = row?.metrics_json ? (JSON.parse(row.metrics_json) as { discovery: { k: number; n: number } }) : null;
+      meta = reportMeta({
+        domain: d.domain,
+        displayName: row?.verified_at ? row.name : d.domain,
+        rankName: row?.rank ? RANKS.find((r) => r.id === row.rank)?.name ?? null : null,
+        discovery: m ? { k: m.discovery.k, n: m.discovery.n } : null,
+        category: row?.category ?? null,
+        origin: new URL(c.req.url).origin,
+      });
+    }
+    return new Response(meta ? injectMeta(html, meta) : html, {
+      status: 200,
+      headers: { "content-type": "text/html; charset=utf-8", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin", "cache-control": "public, max-age=300" },
+    });
+  });
+
+  /** 카테고리 목록 (입력 화면) */
+  app.get("/api/categories", async (c) => {
+    const { results } = await c.env.DB.prepare("SELECT slug, name FROM categories ORDER BY name").all<{ slug: string; name: string }>();
+    return c.json({ categories: results });
   });
 
   // 관리자
@@ -353,6 +488,14 @@ export function createApp(deps: AppDeps) {
     if (!cat) return c.json({ error: "unknown_category" }, 404);
     const id = await deps.startMeasurement(c.env, { tier: "category", trigger: "weekly", categoryId: cat.id });
     return c.json({ id }, 202);
+  });
+  /** 점수만 다시 계산 (채점 설정 변경 후 등). AI 호출 0 */
+  app.post("/api/admin/rescore", async (c) => {
+    const body = (await jsonBody(c)) as { categorySlug?: unknown } | null;
+    if (typeof body?.categorySlug !== "string") return c.json({ error: "invalid_input" }, 400);
+    const cat = await c.env.DB.prepare("SELECT id FROM categories WHERE slug = ?").bind(body.categorySlug).first<{ id: number }>();
+    if (!cat) return c.json({ error: "unknown_category" }, 404);
+    return c.json({ companies: await rescoreCategory(c.env.DB, cat.id) });
   });
   app.get("/api/admin/budget", async (c) => c.json(await deps.budgetStatus(c.env)));
 
