@@ -85,7 +85,7 @@ brandRun(11, 3, "솔로툴", "solo.example.com", [false, false, false]);
 
 const check = (id, status, detail) => ({ id, status, detail });
 const scored = ["robots_ai_bots", "indexable", "text_basics", "listed_on_cited_sites"];
-const screening = (domain, checks) => ({ domain, passed: checks.filter((c) => c.status === "pass" && scored.includes(c.id)).length, scored, checks });
+const screening = (domain, checks, page) => ({ domain, passed: checks.filter((c) => c.status === "pass" && scored.includes(c.id)).length, scored, checks, ...(page ? { page } : {}) });
 const sn = screening("samplenote.example.com", [
   check("robots_ai_bots", "pass", "AI 검색 봇을 막지 않음"),
   check("indexable", "pass", "noindex/nosnippet 없음"),
@@ -93,7 +93,16 @@ const sn = screening("samplenote.example.com", [
   check("numbers", "pass", "수치 4개 발견"),
   check("sources", "fail", "인용문·외부 출처가 없음"),
   check("listed_on_cited_sites", "pass", "AI가 인용한 외부 페이지 1곳에 등장"),
-]);
+], {
+  title: "Sample | 회의를 더 빠르게",
+  h1: "회의는 짧게, 기록은 정확하게",
+  nameInHeading: false,
+  queryTerms: [
+    { query: "AI 회의록 추천", found: ["ai", "회의록"], missing: [] },
+    { query: "회의록 자동 정리 앱", found: ["회의록", "자동"], missing: ["정리", "앱"] },
+    { query: "회의 녹음 받아쓰기 서비스", found: ["회의", "녹음"], missing: ["받아쓰기", "서비스"] },
+  ],
+});
 const so = screening("solo.example.com", [
   check("robots_ai_bots", "fail", "robots.txt가 막는 봇: Claude-SearchBot"),
   check("indexable", "pass", "noindex/nosnippet 없음"),

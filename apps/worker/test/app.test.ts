@@ -21,7 +21,7 @@ function setup() {
     return new Response(siteHtml);
   }) as typeof fetch;
   const app = createApp({
-    mail: { sendMagicLink: async (to, link) => void sent.push({ to, link }) },
+    mail: { sendMagicLink: async (to, link) => void sent.push({ to, link }), sendWeeklyResult: async () => {} },
     fetcher,
     startMeasurement: async (_env, req) => {
       started.push(req);
@@ -130,7 +130,7 @@ describe("회사 등록·소유 확인 (레드팀 필수 4·6)", () => {
     const { d1 } = createFakeD1();
     await seedCategory(d1);
     const app = createApp({
-      mail: { sendMagicLink: async () => { const { MailNotConfigured } = await import("../src/mail"); throw new MailNotConfigured(); } },
+      mail: { sendMagicLink: async () => { const { MailNotConfigured } = await import("../src/mail"); throw new MailNotConfigured(); }, sendWeeklyResult: async () => {} },
       fetcher: (async () => Response.json({ success: true })) as typeof fetch,
       startMeasurement: async () => "x",
       budgetStatus: async () => ({}),
@@ -283,11 +283,11 @@ describe("리포트·카테고리", () => {
     await db.prepare("INSERT INTO responses (id, run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd) VALUES (1, 1, 1, 1, 'q', 'm', 'end_turn', '없음', '[]', '{}', 0), (2, 2, 1, 1, 'q', 'm', 'end_turn', '뉴코 추천', '[]', '{}', 0), (3, 2, 1, 2, 'q', 'm', 'end_turn', '뉴코', '[]', '{}', 0)").run();
     const rep = (await (await t.call("GET", "/api/companies/newco.kr/report")).json()) as {
       history: Array<{ date: string; total: number }>; weekAgo: { total: number } | null; weekly: { thisWeek: { k: number; n: number }; lastWeek: { k: number; n: number } };
-      basis: { runs: number; answers: number }; diagnosis: { judged: number; stages: { unknown: number } };
+      basis: { answers: number; scoreRuns: number; scoreAnswers: number }; diagnosis: { judged: number; stages: { unknown: number } };
     };
-    // 화면의 숫자 기준은 하나: 진단·기준 줄 모두 점수와 같은 창(두 번의 측정, 답변 3개)
-    expect(rep.basis).toMatchObject({ runs: 2, answers: 3 });
-    expect(rep.diagnosis.judged + rep.diagnosis.stages.unknown).toBe(3);
+    // 진단은 이번 주 측정(답변 2개), 점수는 최근 측정 합산(2회, 답변 3개). 둘 다 이름 붙여 내보낸다
+    expect(rep.basis).toMatchObject({ answers: 2, scoreRuns: 2, scoreAnswers: 3 });
+    expect(rep.diagnosis.judged + rep.diagnosis.stages.unknown).toBe(2);
     expect(rep.history.map((h) => h.total)).toEqual([6.7, 13]);
     expect(rep.weekAgo?.total).toBe(6.7);
     expect(rep.weekly.thisWeek).toMatchObject({ k: 2, n: 2 });
@@ -365,5 +365,56 @@ describe("v4 레드팀 수정·진단", () => {
     expect(rep.diagnosis.queries[0]!.query).toBe("회의록 앱 추천");
     expect(rep.basis).toMatchObject({ engine: "Claude API", answers: 3, excluded: 1 });
     expect(rep.label).toContain("Claude API 기준");
+  });
+});
+
+describe("첫 방문에서 고치고 바로 오르기 (11-30)", () => {
+  it("'고쳤어요, 다시 확인'(fresh)은 캐시를 건너뛰고 이전 통과 수를 같이 준다. 도메인당 시간 3회", async () => {
+    t.setSite("<html><body><p>짧음</p></body></html>");
+    const a = (await (await t.call("POST", "/api/screen", { domain: "newco.kr", turnstileToken: t.token() })).json()) as { passed: number };
+    t.setSite(`<html><body><h1>스타트업 팀을 위한 AI 회의록</h1>${"<p>자동 요약 기능. 가격 월 9,900원.</p>".repeat(10)}</body></html>`);
+    const b = (await (await t.call("POST", "/api/screen", { domain: "newco.kr", turnstileToken: t.token(), fresh: true })).json()) as { cached: boolean; passed: number; previousPassed: number };
+    expect(b.cached).toBe(false);
+    expect(b.previousPassed).toBe(a.passed);
+    expect(b.passed).toBeGreaterThan(a.passed);
+    await t.call("POST", "/api/screen", { domain: "newco.kr", turnstileToken: t.token(), fresh: true });
+    await t.call("POST", "/api/screen", { domain: "newco.kr", turnstileToken: t.token(), fresh: true });
+    expect((await t.call("POST", "/api/screen", { domain: "newco.kr", turnstileToken: t.token(), fresh: true })).status).toBe(429);
+  });
+
+  it("처방용 사실: 제목·h1·서비스 이름·AI 검색어 낱말이 홈페이지 글자에 있는지 (점수 아님)", async () => {
+    await t.d1.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.0', 'm', 'done', datetime('now'))").run();
+    const search = JSON.stringify({ searched: true, queries: ["AI 회의록 추천", "회의록 보안 서비스"], results: [], error: null });
+    await t.d1.prepare("INSERT INTO responses (id, run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd, search_json) VALUES (1, 1, 1, 1, 'q', 'm', 'end_turn', 'x', '[]', '{}', 0, ?)").bind(search).run();
+    t.setSite(`<html><head><title>뉴코 - 회의 요약</title></head><body><h1>스타트업 팀을 위한 AI 회의록</h1>${"<p>자동 요약 기능. 가격 월 9,900원.</p>".repeat(10)}</body></html>`);
+    const r = (await (await t.call("POST", "/api/screen", { domain: "daglo.ai", turnstileToken: t.token() })).json()) as { page: { title: string; h1: string; nameInHeading: boolean; queryTerms: { query: string; found: string[]; missing: string[] }[] } };
+    expect(r.page.title).toBe("뉴코 - 회의 요약");
+    expect(r.page.h1).toBe("스타트업 팀을 위한 AI 회의록");
+    expect(r.page.nameInHeading).toBe(false); // 다글로는 제목에 없음
+    expect(r.page.queryTerms).toEqual([
+      { query: "AI 회의록 추천", found: ["ai", "회의록"], missing: [] },
+      { query: "회의록 보안 서비스", found: ["회의록"], missing: ["보안"] }, // "서비스"는 흔한 말이라 처방에서 뺌
+    ]);
+  });
+
+  it("이름 진단은 소유 확인을 마친 사람이 넣은 이름으로 돈다 (남이 먼저 등록해 둔 이름 무시)", async () => {
+    // 남이 먼저 사이트 코드만 받아 둠 (이름 '가짜이름')
+    await t.call("POST", "/api/companies/site-verification", { domain: "owner.kr", name: "가짜이름", consentRequired: true, turnstileToken: t.token() });
+    // 진짜 주인이 다른 이름으로 코드 받고 사이트에 올림
+    const s = (await (await t.call("POST", "/api/companies/site-verification", { domain: "owner.kr", name: "오너툴", consentRequired: true, turnstileToken: t.token() })).json()) as { token: string; meta: string };
+    t.setSite(`<html><head>${s.meta}</head><body>${SITE_HTML}</body></html>`);
+    const v = await t.call("POST", "/api/companies/site-verification/check", { domain: "owner.kr", token: s.token });
+    expect(v.status).toBe(200);
+    const co = await t.d1.prepare("SELECT name FROM companies WHERE domain = 'owner.kr'").first<{ name: string }>();
+    expect(co!.name).toBe("오너툴");
+    expect(t.started.at(-1)).toMatchObject({ tier: "brand", trigger: "on_register" });
+  });
+
+  it("이미 확인된 회사의 이름은 새 확인 링크로 바뀌지 않는다", async () => {
+    await registerAndVerify();
+    await t.call("POST", "/api/companies", { domain: "newco.kr", name: "딴이름", email: "x@newco.kr", consentRequired: true, consentMarketing: false, turnstileToken: t.token() });
+    await t.call("POST", "/api/verify", { token: t.sent.at(-1)!.link.split("#")[1]! });
+    const co = await t.d1.prepare("SELECT name FROM companies WHERE domain = 'newco.kr'").first<{ name: string }>();
+    expect(co!.name).toBe("뉴코");
   });
 });

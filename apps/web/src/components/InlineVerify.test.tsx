@@ -24,7 +24,10 @@ describe("결과 화면 안 소유 확인", () => {
     render(<InlineVerify domain="x.example.com" onVerified={() => {}} />);
     fireEvent.change(screen.getByLabelText("서비스 이름"), { target: { value: "엑스" } });
     fireEvent.change(screen.getByLabelText("회사 메일"), { target: { value: "me@x.example.com" } });
-    fireEvent.click(screen.getByRole("checkbox"));
+    // 필수 동의(첫 번째)만 체크. 결과 메일 받기(두 번째, 선택)는 미리 체크하지 않음
+    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes[1]!.checked).toBe(false);
+    fireEvent.click(boxes[0]!);
     fireEvent.click(screen.getByRole("button", { name: "확인 링크 받기" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "태그 받기" })).toBeTruthy());
     expect(screen.queryByLabelText("회사 메일")).toBeNull();

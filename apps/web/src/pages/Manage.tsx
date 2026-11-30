@@ -86,6 +86,19 @@ export function Manage() {
       {msg && <p className="delta" role="status">{msg}</p>}
       {error && <p className="alert" role="alert">{error}</p>}
 
+      <h2 className="t2">결과 메일</h2>
+      <p className="small">소유 확인에 쓴 회사 메일로 매주 측정 결과 링크를 보내요. 메일 발송은 서비스 주소가 정해진 뒤 시작해요.</p>
+      <div className="btns">
+        <button className="btn line" type="button" disabled={busy !== null} onClick={() => act("mail-on", async () => {
+          const r = await api.mailPref(token, true);
+          return r.hasEmail ? "매주 결과 메일을 켰어요." : "켰어요. 다만 메일로 확인한 주소가 없어 받을 곳이 없어요. 회사 메일로 다시 확인해 주세요.";
+        })}>매주 받기</button>
+        <button className="btn line" type="button" disabled={busy !== null} onClick={() => act("mail-off", async () => {
+          await api.mailPref(token, false);
+          return "결과 메일을 껐어요.";
+        })}>그만 받기</button>
+      </div>
+
       <h2 className="t2">삭제</h2>
       <p className="small">회사 정보, 이메일, 점수, 기본기 기록을 모두 지웁니다. 되돌릴 수 없습니다.</p>
       {!confirmDelete ? (

@@ -15,8 +15,8 @@ describe("diagnose", () => {
     expect(weekCounts({ date: "", k: 5, n: 19 }, { date: "", k: 4, n: 20 })).toBe("이번 주 19개 중 5번 · 지난주 20개 중 4번");
     expect(weekCounts(null, null)).toBeNull();
   });
-  it("검색·인용·경쟁 단계마다 할 일이 있다 (추천됨 제외)", () => {
-    for (const st of ["no_search", "not_found", "found_not_cited", "mentioned_not_recommended"] as const) expect(BOTTLENECK[st]?.todo.length).toBeGreaterThan(0);
+  it("검색·인용·경쟁 단계마다 설명이 있다 (추천됨 제외)", () => {
+    for (const st of ["no_search", "not_found", "found_not_cited", "mentioned_not_recommended"] as const) expect(BOTTLENECK[st]?.why.length).toBeGreaterThan(0);
     expect(BOTTLENECK.recommended).toBeUndefined();
   });
   it("이름 진단 한 줄", () => {

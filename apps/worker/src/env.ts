@@ -19,4 +19,6 @@ export interface Env {
   MONTHLY_CAP_USD?: string;
   /** 지정되면 이 값으로 메일 발송. 없으면 발송하지 않고 실패 처리 (H7 대기) */
   MAIL_KEY?: string;
+  /** 결과 메일에 넣을 서비스 주소 (예: https://서비스도메인). 도메인을 정하기 전엔 비워 두면 결과 메일을 보내지 않는다 */
+  PUBLIC_ORIGIN?: string;
 }

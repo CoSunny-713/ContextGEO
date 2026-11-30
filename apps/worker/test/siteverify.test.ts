@@ -17,7 +17,7 @@ beforeEach(async () => {
   await seedCategory(d1);
   site = { home: "<html><head></head><body>hi</body></html>", file: null };
   app = createApp({
-    mail: { sendMagicLink: async () => {} },
+    mail: { sendMagicLink: async () => {}, sendWeeklyResult: async () => {} },
     fetcher: (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.startsWith("https://challenges.cloudflare.com/")) return Response.json({ success: true });

@@ -6,7 +6,8 @@ export interface Provisional { total: number; rank: string; rankName: string; do
 export interface AiSearch { checked: number; mentioned: number }
 /** v4: 점수에 들어가는 4개. numbers·sources는 참고용 */
 export const SCORED_CHECKS: CheckId[] = ["robots_ai_bots", "indexable", "text_basics", "listed_on_cited_sites"];
-export interface Screening { domain: string; passed: number; scored?: CheckId[]; checks: Check[]; fetchError?: string; cached?: boolean; provisional?: Provisional; aiSearch?: AiSearch }
+export interface PageFacts { title: string | null; h1: string | null; nameInHeading: boolean; queryTerms: { query: string; found: string[]; missing: string[] }[] }
+export interface Screening { domain: string; passed: number; scored?: CheckId[]; checks: Check[]; page?: PageFacts; previousPassed?: number | null; fetchError?: string; cached?: boolean; provisional?: Provisional; aiSearch?: AiSearch }
 export interface HistoryPoint { date: string; total: number; low?: number; high?: number; rank: string; discovery: { k: number; n: number }; docs: number }
 export interface WeekCount { date: string; k: number; n: number; low?: number; high?: number }
 export type Change = "up" | "down" | "same";
@@ -30,7 +31,7 @@ export interface BrandDiagnosis {
   answers: { prompt: string; searched: boolean; queries: string[]; ownInResults: boolean; ownCited: boolean; truncated: boolean }[];
   claims: { correct: number; wrong: number; total: number; wrongQuotes: { field: string; quote: string }[] };
 }
-export interface Basis { engine: string; model: string; specVersion: string; text: string; prompts?: number; runs?: number; answers?: number; excluded?: number }
+export interface Basis { engine: string; model: string; specVersion: string; text: string; prompts?: number; runs?: number; answers?: number; excluded?: number; scoreRuns?: number; scoreAnswers?: number }
 
 export interface Metric { key: string; k: number; n: number; rate: number; interval: { low: number; high: number }; points: number; maxPoints: number; pending: boolean }
 export type MetricKey = "docs" | "discovery" | "recommendation" | "accuracy" | "citation";
@@ -107,7 +108,8 @@ async function call<T>(method: string, path: string, body?: unknown, token?: str
 
 export const api = {
   categories: () => call<{ categories: { slug: string; name: string }[] }>("GET", "/api/categories"),
-  screen: (domain: string, turnstileToken: string) => call<Screening>("POST", "/api/screen", { domain, turnstileToken }),
+  screen: (domain: string, turnstileToken: string, fresh = false) => call<Screening>("POST", "/api/screen", { domain, turnstileToken, ...(fresh ? { fresh: true } : {}) }),
+  mailPref: (t: string, weekly: boolean) => call<{ ok: boolean; weekly: boolean; hasEmail: boolean }>("POST", "/api/manage/mail", { weekly }, t),
   report: (domain: string) => call<Report>("GET", `/api/companies/${encodeURIComponent(domain)}/report`),
   registerByEmail: (b: { domain: string; name: string; categorySlug?: string; email: string; consentRequired: true; consentMarketing: boolean; turnstileToken: string }) =>
     call<{ status: string }>("POST", "/api/companies", b),

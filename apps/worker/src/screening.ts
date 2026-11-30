@@ -113,18 +113,50 @@ export function checkListedOnCitedSites(who: CompanyIdentity, snippets: CitedSni
     : { id: "listed_on_cited_sites", status: "fail", detail: "AI가 이 카테고리에서 인용하는 외부 사이트에 아직 없음" };
 }
 
+/**
+ * 처방용 사실 (점수 아님). 홈페이지에서 실제로 읽은 값만 담는다.
+ * - title / h1: 페이지 제목과 첫 큰 제목 (200자까지)
+ * - nameInHeading: 서비스 이름이 title이나 h1에 글자로 있는가
+ * - queryTerms: AI가 이 업종에서 실제로 쓴 검색어의 낱말이 홈페이지 글자에 있는가
+ */
+export interface PageFacts {
+  title: string | null;
+  h1: string | null;
+  nameInHeading: boolean;
+  queryTerms: { query: string; found: string[]; missing: string[] }[];
+}
+
 /** passed = 점수에 들어가는 항목 중 통과 수 (0~4). scored = 그 항목 id */
-export interface ScreeningResult { domain: string; passed: number; scored: string[]; checks: CheckResult[]; fetchError?: string }
+export interface ScreeningResult { domain: string; passed: number; scored: string[]; checks: CheckResult[]; fetchError?: string; page?: PageFacts }
+
+/** 검색어 낱말 중 처방에 쓸모없는 말 (질문 투·연도·숫자). 이 목록에 든 말은 "없다"고 하지 않는다. */
+const QUERY_STOPWORDS = new Set(["추천", "추천해줘", "알려줘", "뭐가", "있어", "비교", "좋은", "어떤", "서비스", "앱", "툴", "도구", "방법", "best", "top", "vs", "and", "the", "for"]);
+
+export function queryTermsOn(text: string, queries: string[]): PageFacts["queryTerms"] {
+  const hay = text.toLowerCase().replace(/\s+/g, "");
+  return queries.map((query) => {
+    const terms = [...new Set(query.toLowerCase().split(/[\s,·/]+/).filter((w) => w.length >= 2 && !QUERY_STOPWORDS.has(w) && !/^\d+$/.test(w)))];
+    return { query, found: terms.filter((w) => hay.includes(w)), missing: terms.filter((w) => !hay.includes(w)) };
+  });
+}
+
+export function pageFacts(html: string, text: string, who: CompanyIdentity, queries: string[]): PageFacts {
+  const clean = (s: string | undefined) => (s ? htmlToText(s).slice(0, 200) || null : null);
+  const title = clean(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1]);
+  const h1 = clean(/<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1]);
+  return { title, h1, nameInHeading: mentions(`${title ?? ""} ${h1 ?? ""}`, who), queryTerms: queryTermsOn(text, queries) };
+}
 
 const SCORED: readonly string[] = DOCS_SCORED_IDS;
-function result(domain: string, checks: CheckResult[], fetchError?: string): ScreeningResult {
-  return { domain, passed: checks.filter((c) => c.status === "pass" && SCORED.includes(c.id)).length, scored: [...SCORED], checks, ...(fetchError ? { fetchError } : {}) };
+function result(domain: string, checks: CheckResult[], fetchError?: string, page?: PageFacts): ScreeningResult {
+  return { domain, passed: checks.filter((c) => c.status === "pass" && SCORED.includes(c.id)).length, scored: [...SCORED], checks, ...(fetchError ? { fetchError } : {}), ...(page ? { page } : {}) };
 }
 
 export async function runScreening(
   who: CompanyIdentity,
   citedSnippets: CitedSnippet[] | null,
   fetcher: typeof fetch = fetch,
+  queries: string[] = [],
 ): Promise<ScreeningResult> {
   const [home, robots] = await Promise.all([safeFetch(who.domain, "/", fetcher), safeFetch(who.domain, "/robots.txt", fetcher)]);
   const checks: CheckResult[] = [];
@@ -153,5 +185,5 @@ export async function runScreening(
   checks.push(checkNumbers(text));
   checks.push(checkSources(html, who.domain));
   checks.push(checkListedOnCitedSites(who, citedSnippets));
-  return result(who.domain, checks);
+  return result(who.domain, checks, undefined, pageFacts(html, text, who, queries));
 }

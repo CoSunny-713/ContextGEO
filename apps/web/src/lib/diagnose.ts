@@ -13,29 +13,26 @@ export const FUNNEL: { stage: Stage; label: string; hint: string }[] = [
   { stage: "recommended", label: "추천됨", hint: "추천 목록에 들었어요" },
 ];
 
-export interface Bottleneck { title: string; why: string; todo: string[] }
+/** 병목 설명. 구체적인 할 일은 prescribe.ts가 내 사이트 데이터로 만든다 */
+export interface Bottleneck { title: string; why: string }
 
-/** 가장 많이 막힌 단계 → 할 일. 단계의 뜻은 레드팀 보고서 F-2(기억에 없음 / 색인·노출 / 페이지 내용 / 경쟁), 처방 문구는 추론. */
+/** 가장 많이 막힌 단계의 설명. 단계의 뜻은 레드팀 보고서 F-2(기억에 없음 / 색인·노출 / 페이지 내용 / 경쟁). */
 export const BOTTLENECK: Partial<Record<Stage, Bottleneck>> = {
   no_search: {
     title: "AI가 검색 없이 기억만으로 답해요",
     why: "검색을 안 한 답변은 AI가 원래 아는 이름만 꺼내요. 기억에 우리가 없으면 여기서 빠져요.",
-    todo: ["외부 리뷰·비교 글에 이름이 쌓이게 하기 (몇 주 이상)", "검색을 하는 질문에서 먼저 잡히도록 아래 단계를 우선 처리"],
   },
   not_found: {
     title: "검색 결과에 우리 페이지가 없어요",
     why: "AI가 쓴 검색어로 찾았을 때 우리 사이트가 결과에 없었어요. 답변에 나오려면 먼저 결과에 잡혀야 해요.",
-    todo: ["아래 'Claude는 이렇게 검색했어요'의 검색어를 우리 페이지 제목·첫 문단에 그대로 쓰기", "결과에 자주 잡힌 사이트(리뷰·비교 글)에 소개되기"],
   },
   found_not_cited: {
     title: "찾고도 답변에 안 써요",
     why: "검색 결과엔 우리 페이지가 있었는데 다른 페이지를 골랐어요. 답에 바로 쓸 문장이 없으면 이렇게 돼요.",
-    todo: ["가격·대상·핵심 기능을 한 문장씩 글자로 (이미지·탭 안에 숨기지 않기)", "질문 문장에 바로 답하는 짧은 문단 만들기"],
   },
   mentioned_not_recommended: {
     title: "이름은 나오는데 추천은 안 돼요",
     why: "AI가 우리를 알지만 '누구에게 맞는지'를 고를 근거가 부족해요.",
-    todo: ["누구에게 맞는지(팀 규모·상황)를 페이지에 분명히", "비교 글에서 우리 장점이 드러나는 기준(가격·한국어·보안 등) 정리"],
   },
 };
 

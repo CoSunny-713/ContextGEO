@@ -8,7 +8,7 @@ import { injectMeta, reportMeta } from "./og";
 import { MailNotConfigured, type MailSender } from "./mail";
 import { hitRateLimit, RATE_RULES } from "./ratelimit";
 import { runScreening } from "./screening";
-import { brandDiagnosis, categoryCitedSnippets, categoryDiagnosis, genericContext, identityOf, provisionalScore, rescoreCategory, rescoreCompany, scoreHistory, searchStoredAnswers, toStored, weeklyMentions } from "./scoring";
+import { brandDiagnosis, categoryCitedSnippets, categoryDiagnosis, categoryTopQueries, scoreWindowSize, genericContext, identityOf, provisionalScore, rescoreCategory, rescoreCompany, scoreHistory, searchStoredAnswers, toStored, weeklyMentions } from "./scoring";
 import { verifyTurnstile } from "./turnstile";
 import { siteHasToken, VERIFY_FILE_PATH, VERIFY_META_NAME } from "./siteverify";
 import type { RunRequest } from "./engine";
@@ -144,10 +144,16 @@ export function createApp(deps: AppDeps) {
 
   /** 서류 전형 (무료, AI 호출 0) */
   app.post("/api/screen", async (c) => {
-    const body = (await jsonBody(c)) as { domain?: unknown; turnstileToken?: unknown } | null;
+    const body = (await jsonBody(c)) as { domain?: unknown; turnstileToken?: unknown; fresh?: unknown } | null;
     const d = normalizeDomainInput(body?.domain, c.env.SELF_DOMAIN);
     if (!d.ok) return c.json({ error: d.reason }, 400);
+    // fresh: 사이트를 고친 뒤 캐시를 건너뛰고 다시 읽기 (첫 방문에서 고치면 바로 오르게, 11-30). AI 호출 없음.
+    const fresh = body?.fresh === true;
     const ipHash = await saltedHash(clientIp(c) ?? "unknown", c.env.HASH_SALT);
+    if (fresh) {
+      const rd = await hitRateLimit(c.env.DB, `rescreen:domain:${d.domain}`, RATE_RULES.rescreenPerDomain, now());
+      if (!rd.allowed) return c.json({ error: "rate_limited", retryAfterSec: rd.retryAfterSec }, 429);
+    }
     const rl = await hitRateLimit(c.env.DB, `screen:ip:${ipHash}`, RATE_RULES.screenPerIp, now());
     if (!rl.allowed) return c.json({ error: "rate_limited", retryAfterSec: rl.retryAfterSec }, 429);
     if (!(await verifyTurnstile(c.env.DB, c.env.TURNSTILE_SECRET, body?.turnstileToken, clientIp(c), deps.fetcher))) {
@@ -155,15 +161,18 @@ export function createApp(deps: AppDeps) {
     }
     const cached = await c.env.DB.prepare("SELECT passed, results_json, created_at FROM screenings WHERE domain = ? ORDER BY id DESC LIMIT 1")
       .bind(d.domain).first<{ passed: number; results_json: string; created_at: string }>();
-    if (cached && now() - Date.parse(`${cached.created_at}Z`) < SCREEN_CACHE_MS) {
+    if (cached && !fresh && now() - Date.parse(`${cached.created_at}Z`) < SCREEN_CACHE_MS) {
       return c.json({ domain: d.domain, cached: true, ...JSON.parse(cached.results_json), provisional: provisionalScore(cached.results_json), aiSearch: await searchStoredAnswers(c.env.DB, d.domain) });
     }
     const company = await c.env.DB.prepare("SELECT id, domain, name, aliases_json, category_id, verified_at FROM companies WHERE domain = ?")
       .bind(d.domain).first<{ id: number; domain: string; name: string; aliases_json: string; category_id: number | null; verified_at: string | null }>();
     const who = company ? identityOf(company) : { name: d.domain.split(".")[0]!, aliases: [], domain: d.domain };
-    const result = await runScreening(who, await categoryCitedSnippets(c.env.DB, company?.category_id ?? null), deps.fetcher);
+    const catOf = company?.category_id ?? null;
+    const result = await runScreening(who, await categoryCitedSnippets(c.env.DB, catOf), deps.fetcher, await categoryTopQueries(c.env.DB, catOf));
     await c.env.DB.prepare("INSERT INTO screenings (domain, passed, results_json) VALUES (?, ?, ?)").bind(d.domain, result.passed, JSON.stringify(result)).run();
-    return c.json({ cached: false, ...result, provisional: provisionalScore(result.passed), aiSearch: await searchStoredAnswers(c.env.DB, d.domain) });
+    // 등록된 회사면 점수도 바로 다시 계산 (기본기만 바뀜, AI 지표는 다음 측정)
+    if (company) await rescoreCompany(c.env.DB, company.id);
+    return c.json({ cached: false, previousPassed: cached ? cached.passed : null, ...result, provisional: provisionalScore(result.passed), aiSearch: await searchStoredAnswers(c.env.DB, d.domain) });
   });
 
   /** 회사 등록 → 같은 도메인 이메일로 매직 링크 */
@@ -195,8 +204,8 @@ export function createApp(deps: AppDeps) {
       companyId = row!.id;
     }
     const token = randomToken();
-    await c.env.DB.prepare("INSERT INTO magic_links (token_hash, company_id, email, expires_at) VALUES (?, ?, ?, ?)")
-      .bind(await sha256Hex(token), companyId, b.email, now() + MAGIC_LINK_TTL_MS).run();
+    await c.env.DB.prepare("INSERT INTO magic_links (token_hash, company_id, email, expires_at, name, aliases_json) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(await sha256Hex(token), companyId, b.email, now() + MAGIC_LINK_TTL_MS, b.name, JSON.stringify(b.aliases)).run();
     const origin = new URL(c.req.url).origin;
     try {
       // 토큰은 URL fragment(#)에 → 서버 로그·Referer에 남지 않음
@@ -213,13 +222,14 @@ export function createApp(deps: AppDeps) {
     const body = (await jsonBody(c)) as { token?: unknown } | null;
     if (typeof body?.token !== "string" || body.token.length < 20 || body.token.length > 200) return c.json({ error: "invalid_token" }, 400);
     const hash = await sha256Hex(body.token);
-    const link = await c.env.DB.prepare("SELECT company_id, email, expires_at, used_at FROM magic_links WHERE token_hash = ?")
-      .bind(hash).first<{ company_id: number; email: string; expires_at: number; used_at: number | null }>();
+    const link = await c.env.DB.prepare("SELECT company_id, email, expires_at, used_at, name, aliases_json FROM magic_links WHERE token_hash = ?")
+      .bind(hash).first<{ company_id: number; email: string; expires_at: number; used_at: number | null; name: string | null; aliases_json: string | null }>();
     if (!link || link.used_at !== null || link.expires_at < now()) return c.json({ error: "invalid_token" }, 400);
     const used = await c.env.DB.prepare("UPDATE magic_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL").bind(now(), hash).run();
     if (!used.meta.changes) return c.json({ error: "invalid_token" }, 400);
     const manageToken = randomToken();
     const first = await firstVerification(c.env.DB, link.company_id);
+    if (first) await adoptVerifierIdentity(c.env.DB, link.company_id, link.name, link.aliases_json);
     await c.env.DB.prepare("UPDATE companies SET verified_at = COALESCE(verified_at, datetime('now')), owner_email = ?, manage_token_hash = ? WHERE id = ?")
       .bind(link.email, await sha256Hex(manageToken), link.company_id).run();
     const co = await c.env.DB.prepare("SELECT domain FROM companies WHERE id = ?").bind(link.company_id).first<{ domain: string }>();
@@ -252,8 +262,8 @@ export function createApp(deps: AppDeps) {
         .bind(d.domain, b.name, JSON.stringify(b.aliases), catId).first<{ id: number }>();
     }
     const token = `cgv-${randomToken(18)}`;
-    await c.env.DB.prepare("INSERT INTO site_challenges (token_hash, company_id, expires_at) VALUES (?, ?, ?)")
-      .bind(await sha256Hex(token), co!.id, now() + SITE_CHALLENGE_TTL_MS).run();
+    await c.env.DB.prepare("INSERT INTO site_challenges (token_hash, company_id, expires_at, name, aliases_json) VALUES (?, ?, ?, ?, ?)")
+      .bind(await sha256Hex(token), co!.id, now() + SITE_CHALLENGE_TTL_MS, b.name, JSON.stringify(b.aliases)).run();
     return c.json({
       token,
       expiresInDays: 7,
@@ -272,8 +282,8 @@ export function createApp(deps: AppDeps) {
     if (!rl.allowed) return c.json({ error: "rate_limited", retryAfterSec: rl.retryAfterSec }, 429);
     const hash = await sha256Hex(body.token);
     const ch = await c.env.DB
-      .prepare("SELECT s.company_id, s.expires_at, s.used_at FROM site_challenges s JOIN companies co ON co.id = s.company_id WHERE s.token_hash = ? AND co.domain = ?")
-      .bind(hash, d.domain).first<{ company_id: number; expires_at: number; used_at: number | null }>();
+      .prepare("SELECT s.company_id, s.expires_at, s.used_at, s.name, s.aliases_json FROM site_challenges s JOIN companies co ON co.id = s.company_id WHERE s.token_hash = ? AND co.domain = ?")
+      .bind(hash, d.domain).first<{ company_id: number; expires_at: number; used_at: number | null; name: string | null; aliases_json: string | null }>();
     if (!ch || ch.used_at !== null || ch.expires_at < now()) return c.json({ error: "invalid_token" }, 400);
     const where = await siteHasToken(d.domain, body.token, deps.fetcher);
     if (!where) return c.json({ error: "token_not_found_on_site", meta: VERIFY_META_NAME, file: VERIFY_FILE_PATH }, 409);
@@ -281,11 +291,22 @@ export function createApp(deps: AppDeps) {
     if (!used.meta.changes) return c.json({ error: "invalid_token" }, 400);
     const manageToken = randomToken();
     const first = await firstVerification(c.env.DB, ch.company_id);
+    if (first) await adoptVerifierIdentity(c.env.DB, ch.company_id, ch.name, ch.aliases_json);
     await c.env.DB.prepare("UPDATE companies SET verified_at = COALESCE(verified_at, datetime('now')), manage_token_hash = ? WHERE id = ?")
       .bind(await sha256Hex(manageToken), ch.company_id).run();
     const diagnosisStarted = first ? await startBrandDiagnosis(c, ch.company_id) : false;
     return c.json({ manageToken, method: where, domain: d.domain, diagnosisStarted });
   });
+
+  /**
+   * 첫 소유 확인: 회사 이름·별칭을 "확인을 마친 사람이 넣은 값"으로 바꾼다.
+   * 남이 등록만 해 둔 도메인이면 그 사람이 넣은 이름으로 이름 진단(유료 호출)이 돌던 문제를 막는다.
+   * 이름 검사는 요청 시점에 이미 통과했다.
+   */
+  async function adoptVerifierIdentity(db: D1Database, companyId: number, name: string | null, aliasesJson: string | null) {
+    if (!name) return;
+    await db.prepare("UPDATE companies SET name = ?, aliases_json = ? WHERE id = ? AND verified_at IS NULL").bind(name, aliasesJson ?? "[]", companyId).run();
+  }
 
   async function firstVerification(db: D1Database, companyId: number) {
     const row = await db.prepare("SELECT verified_at FROM companies WHERE id = ?").bind(companyId).first<{ verified_at: string | null }>();
@@ -324,6 +345,18 @@ export function createApp(deps: AppDeps) {
     return c.json({ ok: true, total: score?.total ?? null });
   });
 
+  /** 매주 결과 메일 받기 켜기/끄기 (메일 링크로 소유 확인한 주소로 감) */
+  app.post("/api/manage/mail", async (c) => {
+    const co = await ownerCompany(c);
+    if (!co) return c.json({ error: "unauthorized" }, 401);
+    const body = (await jsonBody(c)) as { weekly?: unknown } | null;
+    if (typeof body?.weekly !== "boolean") return c.json({ error: "invalid_input" }, 400);
+    await c.env.DB.prepare("UPDATE companies SET consent_marketing = ? WHERE id = ?").bind(body.weekly ? 1 : 0, co.id).run();
+    const row = await c.env.DB.prepare("SELECT owner_email FROM companies WHERE id = ?").bind(co.id).first<{ owner_email: string | null }>();
+    // 주소 자체는 돌려주지 않는다. 있는지만
+    return c.json({ ok: true, weekly: body.weekly, hasEmail: !!row?.owner_email });
+  });
+
   /** 정확도 정답 등록. 처음 등록하면 브랜드 질문 1회 (on_register) */
   app.post("/api/manage/facts", async (c) => {
     const co = await ownerCompany(c);
@@ -349,10 +382,11 @@ export function createApp(deps: AppDeps) {
     if (!co) return c.json({ error: "unauthorized" }, 401);
     const rl = await hitRateLimit(c.env.DB, `recheck:company:${co.id}`, RATE_RULES.recheckPerCompany, now());
     if (!rl.allowed) return c.json({ error: "rate_limited", retryAfterSec: rl.retryAfterSec }, 429);
-    const result = await runScreening(identityOf(co), await categoryCitedSnippets(c.env.DB, co.category_id), deps.fetcher);
+    const prev = await c.env.DB.prepare("SELECT passed FROM screenings WHERE domain = ? ORDER BY id DESC LIMIT 1").bind(co.domain).first<{ passed: number }>();
+    const result = await runScreening(identityOf(co), await categoryCitedSnippets(c.env.DB, co.category_id), deps.fetcher, await categoryTopQueries(c.env.DB, co.category_id));
     await c.env.DB.prepare("INSERT INTO screenings (domain, passed, results_json) VALUES (?, ?, ?)").bind(co.domain, result.passed, JSON.stringify(result)).run();
     const score = await rescoreCompany(c.env.DB, co.id);
-    return c.json({ screening: result, total: score?.total ?? null });
+    return c.json({ screening: { ...result, previousPassed: prev?.passed ?? null }, total: score?.total ?? null });
   });
 
   /** 정확도 다시 묻기: 회사당 주 1회, 예산 카운터는 Workflow 안에서 */
@@ -458,7 +492,8 @@ export function createApp(deps: AppDeps) {
     const prompts = [...byPrompt.values()];
     // 등장한 답변을 먼저 보여준다
     answers = [...answers.filter((a) => a.mentioned), ...answers.filter((a) => !a.mentioned)];
-    const diagnosis = co.category_id === null ? null : await categoryDiagnosis(c.env.DB, co.category_id, who);
+    const diagnosis = run ? await categoryDiagnosis(c.env.DB, run.id, who) : null;
+    const win = co.category_id === null ? null : await scoreWindowSize(c.env.DB, co.category_id);
     const brand = await brandDiagnosis(c.env.DB, co.id, co.domain);
     const s = await c.env.DB.prepare("SELECT total, ci_low, ci_high, rank, badge, sample_size, metrics_json, spec_version, scoring_version, computed_at FROM scores WHERE company_id = ? ORDER BY id DESC LIMIT 1")
       .bind(co.id).first<{ total: number; ci_low: number; ci_high: number; rank: RankId; badge: string | null; sample_size: number; metrics_json: string; spec_version: string; scoring_version: string; computed_at: string }>();
@@ -498,8 +533,15 @@ export function createApp(deps: AppDeps) {
       ladder: { brand, usecaseEnabled: DEFAULT_TIER_PLAN.tiers.usecase.enabled },
       answers: answers.slice(0, 20),
       screening: screening ? JSON.parse(screening.results_json) : null,
-      // 화면의 숫자 기준은 하나: 점수와 같은 창(최근 rollingRuns회). 이번 주 답변 수는 따로 내지 않는다.
-      basis: { ...BASIS_LABEL, prompts: prompts.length, runs: diagnosis?.runs ?? 0, answers: diagnosis ? diagnosis.judged + diagnosis.stages.unknown : 0, excluded: diagnosis ? diagnosis.stages.excluded : 0 },
+      // 기준 두 개를 이름 붙여 나눈다: 진단 = 이번 주 측정, 점수 = 최근 rollingRuns회 합산
+      basis: {
+        ...BASIS_LABEL,
+        prompts: prompts.length,
+        answers: diagnosis ? diagnosis.judged + diagnosis.stages.unknown : 0,
+        excluded: diagnosis ? diagnosis.stages.excluded : 0,
+        scoreRuns: win?.runs ?? 0,
+        scoreAnswers: win?.answers ?? 0,
+      },
       label: BASIS_LABEL.text,
     });
   });

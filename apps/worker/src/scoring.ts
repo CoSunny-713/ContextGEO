@@ -210,11 +210,31 @@ export async function weeklyMentions(db: D1Database, categoryId: number, who: Co
 }
 
 /** 이번 주 카테고리 답변으로 본 진단 ("어디서 빠졌나"). 검색 기록이 없는 옛 측정이면 judged = 0. */
-/** 진단도 점수와 같은 창을 쓴다 (점수 기준과 진단 기준이 갈리지 않게). runs = 창에 든 측정 횟수 */
-export async function categoryDiagnosis(db: D1Database, categoryId: number, who: CompanyIdentity) {
+/**
+ * 진단은 가장 최근 측정(이번 주) 하나로 본다: 고친 효과가 다음 측정에서 바로 보이게 (사용자 11-30).
+ * 점수는 흔들림을 줄이려고 최근 rollingRuns회를 합친다. 화면에서 두 기준을 이름 붙여 나눠 보여준다.
+ */
+export async function categoryDiagnosis(db: D1Database, runId: number, who: CompanyIdentity) {
+  return { ...diagnose(await runResponses(db, runId), who), runs: 1 };
+}
+
+/** 업종 최근 측정에서 Claude가 실제로 쓴 검색어 상위 N개 (처방용 낱말 대조에 씀) */
+export async function categoryTopQueries(db: D1Database, categoryId: number | null, limit = 5): Promise<string[]> {
+  if (categoryId === null) return [];
+  const run = await db
+    .prepare("SELECT id FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' ORDER BY id DESC LIMIT 1")
+    .bind(categoryId).first<{ id: number }>();
+  if (!run) return [];
+  const rows = await runResponses(db, run.id);
+  const counts = new Map<string, number>();
+  for (const r of rows) for (const q of r.search?.queries ?? []) counts.set(q, (counts.get(q) ?? 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([q]) => q);
+}
+
+/** 점수 창 크기 (측정 횟수, 답변 수). 기준 줄 표시용 */
+export async function scoreWindowSize(db: D1Database, categoryId: number) {
   const w = await categoryWindow(db, categoryId);
-  if (w.runs === 0) return null;
-  return { ...diagnose(w.responses, who), runs: w.runs };
+  return { runs: w.runs, answers: w.responses.filter(isUsable).length };
 }
 
 /**
