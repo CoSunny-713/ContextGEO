@@ -1,0 +1,72 @@
+{
+  "_note": "파일럿 회사 식별 정보. domain을 모르면 빈 문자열로 두면 인용도만 건너뛴다. 추측으로 채우지 말 것.",
+  "clovanote": {
+    "group": "control",
+    "name": "클로바노트",
+    "aliases": [
+      "CLOVA Note",
+      "Clova Note",
+      "클로바 노트"
+    ],
+    "domain": ""
+  },
+  "daglo": {
+    "group": "control",
+    "name": "다글로",
+    "aliases": [
+      "Daglo"
+    ],
+    "domain": ""
+  },
+  "tiro": {
+    "group": "control",
+    "name": "티로",
+    "aliases": [
+      "Tiro"
+    ],
+    "domain": ""
+  },
+  "hoirock": {
+    "group": "new",
+    "name": "hoirock",
+    "aliases": [
+      "위레이저"
+    ],
+    "domain": "",
+    "_note": "'회의록'은 일반 명사라 이름으로 쓰면 모든 응답에 걸림"
+  },
+  "knoi": {
+    "group": "new",
+    "name": "노이",
+    "aliases": [],
+    "domain": ""
+  },
+  "bizcrush": {
+    "group": "new",
+    "name": "비즈크러시",
+    "aliases": [
+      "BizCrush"
+    ],
+    "domain": ""
+  },
+  "caret": {
+    "group": "new",
+    "name": "캐럿",
+    "aliases": [
+      "Caret"
+    ],
+    "domain": "caret.so"
+  },
+  "recapo": {
+    "group": "new",
+    "name": "Recapo",
+    "aliases": [],
+    "domain": ""
+  },
+  "ghostmeet": {
+    "group": "new",
+    "name": "Ghostmeet",
+    "aliases": [],
+    "domain": ""
+  }
+}

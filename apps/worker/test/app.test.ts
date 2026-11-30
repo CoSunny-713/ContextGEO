@@ -1,0 +1,225 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createApp, emailMatchesDomain } from "../src/app";
+import type { RunRequest } from "../src/engine";
+import { createFakeD1 } from "./fake-d1";
+import { seedCategory } from "./seed";
+
+const SITE_HTML = `<html><body><h1>스타트업 팀을 위한 AI 회의록</h1><p>자동 요약 기능. 가격 월 9,900원. 고객 1,200명, 30% 절감.</p>${"<p>본문</p>".repeat(30)}</body></html>`;
+
+function setup() {
+  const { d1 } = createFakeD1();
+  const sent: { to: string; link: string }[] = [];
+  const started: RunRequest[] = [];
+  let siteHtml = SITE_HTML;
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.startsWith("https://challenges.cloudflare.com/")) {
+      const token = (init!.body as FormData).get("response") as string;
+      return Response.json({ success: token.startsWith("good") });
+    }
+    if (url.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /");
+    return new Response(siteHtml);
+  }) as typeof fetch;
+  const app = createApp({
+    mail: { sendMagicLink: async (to, link) => void sent.push({ to, link }) },
+    fetcher,
+    startMeasurement: async (_env, req) => {
+      started.push(req);
+      return `wf-${started.length}`;
+    },
+    budgetStatus: async () => ({ ok: true }),
+  });
+  const env = { DB: d1, TURNSTILE_SECRET: "ts-secret", ADMIN_TOKEN: "admin-token-0123456789abcdef", HASH_SALT: "salt", SELF_DOMAIN: "contextgeo.app" };
+  let n = 0;
+  const call = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
+    app.request(path, { method, headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.7", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) }, env as never);
+  const token = () => `good-token-${n++}-xxxxxxxx`;
+  return { d1, sent, started, call, token, setSite: (h: string) => (siteHtml = h) };
+}
+
+let t: ReturnType<typeof setup>;
+beforeEach(async () => {
+  t = setup();
+  await seedCategory(t.d1);
+});
+
+async function registerAndVerify(email = "ceo@newco.kr") {
+  const r = await t.call("POST", "/api/companies", { domain: "newco.kr", name: "뉴코", categorySlug: "ai-meeting-notes", email, consentRequired: true, consentMarketing: false, turnstileToken: t.token() });
+  expect(r.status).toBe(202);
+  const magic = t.sent.at(-1)!.link.split("#")[1]!;
+  const v = await t.call("POST", "/api/verify", { token: magic });
+  expect(v.status).toBe(200);
+  return ((await v.json()) as { manageToken: string }).manageToken;
+}
+
+describe("보안 헤더·오류", () => {
+  it("API 응답에 CSP·nosniff", async () => {
+    const r = await t.call("GET", "/api/health");
+    expect(r.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+});
+
+describe("POST /api/screen", () => {
+  it("Turnstile 없음·실패 → 403", async () => {
+    expect((await t.call("POST", "/api/screen", { domain: "newco.kr" })).status).toBe(403);
+    expect((await t.call("POST", "/api/screen", { domain: "newco.kr", turnstileToken: "bad-token-xxxxxxxx" })).status).toBe(403);
+  });
+  it("Turnstile 토큰 재사용 → 403", async () => {
+    const tok = t.token();
+    expect((await t.call("POST", "/api/screen", { domain: "newco.kr", turnstileToken: tok })).status).toBe(200);
+    expect((await t.call("POST", "/api/screen", { domain: "other.kr", turnstileToken: tok })).status).toBe(403);
+  });
+  it("SSRF 입력은 Turnstile 전에 400", async () => {
+    expect((await t.call("POST", "/api/screen", { domain: "127.0.0.1", turnstileToken: t.token() })).status).toBe(400);
+    expect((await t.call("POST", "/api/screen", { domain: "contextgeo.app", turnstileToken: t.token() })).status).toBe(400);
+  });
+  it("같은 도메인은 1일 캐시", async () => {
+    const a = await (await t.call("POST", "/api/screen", { domain: "newco.kr", turnstileToken: t.token() })).json() as { cached: boolean; passed: number };
+    const b = await (await t.call("POST", "/api/screen", { domain: "newco.kr", turnstileToken: t.token() })).json() as { cached: boolean };
+    expect(a.cached).toBe(false);
+    expect(a.passed).toBeGreaterThan(0);
+    expect(b.cached).toBe(true);
+  });
+  it("IP당 시간 20회 제한", async () => {
+    for (let i = 0; i < 20; i++) await t.call("POST", "/api/screen", { domain: `d${i}.kr`, turnstileToken: t.token() });
+    expect((await t.call("POST", "/api/screen", { domain: "x.kr", turnstileToken: t.token() })).status).toBe(429);
+  });
+});
+
+describe("회사 등록·소유 확인 (레드팀 필수 4·6)", () => {
+  it("다른 도메인 이메일 거부", async () => {
+    const r = await t.call("POST", "/api/companies", { domain: "newco.kr", name: "뉴코", categorySlug: "ai-meeting-notes", email: "me@gmail.com", consentRequired: true, turnstileToken: t.token() });
+    expect(r.status).toBe(400);
+    expect(await r.json()).toEqual({ error: "email_domain_mismatch" });
+  });
+  it("필수 동의 없으면 거부", async () => {
+    const r = await t.call("POST", "/api/companies", { domain: "newco.kr", name: "뉴코", categorySlug: "ai-meeting-notes", email: "a@newco.kr", consentRequired: false, turnstileToken: t.token() });
+    expect(r.status).toBe(400);
+  });
+  it("응답 본문에 토큰이 없고, 링크는 fragment(#)로", async () => {
+    const r = await t.call("POST", "/api/companies", { domain: "newco.kr", name: "뉴코", categorySlug: "ai-meeting-notes", email: "a@newco.kr", consentRequired: true, turnstileToken: t.token() });
+    const body = await r.text();
+    const magic = t.sent[0]!.link.split("#")[1]!;
+    expect(t.sent[0]!.link).toMatch(/\/verify#/);
+    expect(body).not.toContain(magic);
+  });
+  it("매직 링크 1회용", async () => {
+    await t.call("POST", "/api/companies", { domain: "newco.kr", name: "뉴코", categorySlug: "ai-meeting-notes", email: "a@newco.kr", consentRequired: true, turnstileToken: t.token() });
+    const magic = t.sent[0]!.link.split("#")[1]!;
+    expect((await t.call("POST", "/api/verify", { token: magic })).status).toBe(200);
+    expect((await t.call("POST", "/api/verify", { token: magic })).status).toBe(400);
+  });
+  it("매직 링크 만료(30분)", async () => {
+    await t.call("POST", "/api/companies", { domain: "newco.kr", name: "뉴코", categorySlug: "ai-meeting-notes", email: "a@newco.kr", consentRequired: true, turnstileToken: t.token() });
+    const magic = t.sent[0]!.link.split("#")[1]!;
+    await t.d1.prepare("UPDATE magic_links SET expires_at = 0").run();
+    expect((await t.call("POST", "/api/verify", { token: magic })).status).toBe(400);
+  });
+  it("DB에는 토큰 원문이 없음 (해시만)", async () => {
+    const manage = await registerAndVerify();
+    const magic = t.sent[0]!.link.split("#")[1]!;
+    const rows = JSON.stringify([
+      ...(await t.d1.prepare("SELECT * FROM magic_links").all()).results,
+      ...(await t.d1.prepare("SELECT * FROM companies").all()).results,
+    ]);
+    expect(rows).not.toContain(magic);
+    expect(rows).not.toContain(manage);
+  });
+  it("메일 미설정이면 503, 매직 링크 행 남기지 않음", async () => {
+    const { d1 } = createFakeD1();
+    await seedCategory(d1);
+    const app = createApp({
+      mail: { sendMagicLink: async () => { const { MailNotConfigured } = await import("../src/mail"); throw new MailNotConfigured(); } },
+      fetcher: (async () => Response.json({ success: true })) as typeof fetch,
+      startMeasurement: async () => "x",
+      budgetStatus: async () => ({}),
+    });
+    const r = await app.request("/api/companies", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ domain: "newco.kr", name: "뉴코", categorySlug: "ai-meeting-notes", email: "a@newco.kr", consentRequired: true, turnstileToken: "good-xxxxxxxxxx" }) }, { DB: d1, TURNSTILE_SECRET: "s" } as never);
+    expect(r.status).toBe(503);
+    expect((await d1.prepare("SELECT COUNT(*) AS n FROM magic_links").first<{ n: number }>())!.n).toBe(0);
+  });
+  it("emailMatchesDomain", () => {
+    expect(emailMatchesDomain("a@mail.newco.kr", "newco.kr")).toBe(true);
+    expect(emailMatchesDomain("a@evilnewco.kr", "newco.kr")).toBe(false);
+  });
+});
+
+describe("관리 기능", () => {
+  it("토큰 없으면 401", async () => {
+    expect((await t.call("POST", "/api/manage/recheck-docs")).status).toBe(401);
+    expect((await t.call("POST", "/api/manage/delete", undefined, { authorization: "Bearer wrong-token-xxxxxxxxxxxx" })).status).toBe(401);
+  });
+  it("서류 다시 검사: 고치면 점수 즉시 상승, 4번째는 429 (P3-11)", async () => {
+    const manage = await registerAndVerify();
+    const auth = { authorization: `Bearer ${manage}` };
+    t.setSite("<html><body>준비 중</body></html>");
+    const a = (await (await t.call("POST", "/api/manage/recheck-docs", undefined, auth)).json()) as { total: number; screening: { passed: number } };
+    t.setSite(SITE_HTML.replace("</body>", '<blockquote>"회의록 시간이 절반이 됐어요"</blockquote></body>'));
+    const b = (await (await t.call("POST", "/api/manage/recheck-docs", undefined, auth)).json()) as { total: number; screening: { passed: number } };
+    expect(b.screening.passed).toBeGreaterThan(a.screening.passed);
+    // 정확도 미확인 → 나머지 75점을 100점으로 환산하므로 서류 1항목 = 10/6 × 100/75 ≈ 2.2점
+    expect(b.total - a.total).toBeCloseTo((b.screening.passed - a.screening.passed) * (10 / 6) * (100 / 75), 5);
+    await t.call("POST", "/api/manage/recheck-docs", undefined, auth);
+    expect((await t.call("POST", "/api/manage/recheck-docs", undefined, auth)).status).toBe(429);
+  });
+  it("정답 처음 등록 → 브랜드 측정 1회(on_register), 정확도 다시 묻기는 주 1회 (P3-12)", async () => {
+    const manage = await registerAndVerify();
+    const auth = { authorization: `Bearer ${manage}` };
+    await t.call("POST", "/api/manage/facts", { price: "월 9,900원" }, auth);
+    await t.call("POST", "/api/manage/facts", { target: "스타트업" }, auth);
+    expect(t.started).toEqual([{ tier: "brand", trigger: "on_register", categoryId: 1, companyId: 2 }]);
+    expect((await t.call("POST", "/api/manage/accuracy", undefined, auth)).status).toBe(202);
+    expect((await t.call("POST", "/api/manage/accuracy", undefined, auth)).status).toBe(429);
+  });
+  it("삭제 후 회사 관련 행 0 (P3-7)", async () => {
+    const manage = await registerAndVerify();
+    const auth = { authorization: `Bearer ${manage}` };
+    await t.call("POST", "/api/manage/recheck-docs", undefined, auth);
+    expect((await t.call("POST", "/api/manage/delete", undefined, auth)).status).toBe(200);
+    for (const [sql, arg] of [
+      ["SELECT COUNT(*) AS n FROM companies WHERE id = ?", 2],
+      ["SELECT COUNT(*) AS n FROM scores WHERE company_id = ?", 2],
+      ["SELECT COUNT(*) AS n FROM magic_links WHERE company_id = ?", 2],
+      ["SELECT COUNT(*) AS n FROM screenings WHERE domain = ?", "newco.kr"],
+    ] as const) {
+      expect((await t.d1.prepare(sql).bind(arg).first<{ n: number }>())!.n).toBe(0);
+    }
+  });
+});
+
+describe("공개 점수 (P3-8)", () => {
+  it("소유 확인 전 실명 미노출, 확인 후 노출, 'API 기준' 라벨", async () => {
+    await t.call("POST", "/api/screen", { domain: "newco.kr", turnstileToken: t.token() });
+    const { rescoreCompany } = await import("../src/scoring");
+    await rescoreCompany(t.d1, 2);
+    const a = (await (await t.call("GET", "/api/companies/newco.kr/score")).json()) as { name: string | null; label: string; title: string };
+    expect(a.name).toBeNull();
+    expect(a.label).toContain("API 기준");
+    expect(a.title).toMatch(/^서류 전형 중/);
+    await registerAndVerify();
+    const b = (await (await t.call("GET", "/api/companies/newco.kr/score")).json()) as { name: string | null };
+    expect(b.name).toBe("뉴코");
+  });
+});
+
+describe("관리자", () => {
+  it("토큰 틀리면 401, 맞으면 측정 시작", async () => {
+    expect((await t.call("POST", "/api/admin/measure", { categorySlug: "ai-meeting-notes" }, { authorization: "Bearer nope-nope-nope-nope-nope" })).status).toBe(401);
+    const r = await t.call("POST", "/api/admin/measure", { categorySlug: "ai-meeting-notes" }, { authorization: "Bearer admin-token-0123456789abcdef" });
+    expect(r.status).toBe(202);
+    expect(t.started[0]).toEqual({ tier: "category", trigger: "weekly", categoryId: 1 });
+  });
+});
+
+describe("로그에 토큰 없음", () => {
+  it("등록·확인 과정에서 console에 토큰이 찍히지 않음", async () => {
+    const spy = vi.spyOn(console, "log");
+    const spyErr = vi.spyOn(console, "error");
+    const manage = await registerAndVerify();
+    const magic = t.sent[0]!.link.split("#")[1]!;
+    const logged = JSON.stringify([...spy.mock.calls, ...spyErr.mock.calls]);
+    expect(logged).not.toContain(magic);
+    expect(logged).not.toContain(manage);
+  });
+});
