@@ -1,4 +1,4 @@
-import { BudgetLedger, emptyLedger, type BudgetPort } from "../src/budget";
+import { BudgetLedger, emptyLedger, type BudgetPort, type Pool } from "../src/budget";
 import type { AskResult, LlmClient, Usage } from "../src/llm";
 
 export const USAGE: Usage = { input_tokens: 9000, output_tokens: 800, server_tool_use: { web_search_requests: 1 } };
@@ -9,8 +9,10 @@ export class LedgerBudget implements BudgetPort {
   constructor(dailyUsd = 1, monthlyUsd = 9) {
     this.ledger = new BudgetLedger(emptyLedger(new Date()), { dailyMicro: dailyUsd * 1e6, monthlyMicro: monthlyUsd * 1e6 });
   }
-  async reserve(a: number) {
-    return this.ledger.reserve(a, new Date(), `r${this.n++}`);
+  pools: Pool[] = [];
+  async reserve(a: number, pool: Pool = "shared") {
+    this.pools.push(pool);
+    return this.ledger.reserve(a, new Date(), `r${this.n++}`, pool);
   }
   async settle(id: string, actual: number) {
     this.ledger.settle(id, actual, new Date());

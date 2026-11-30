@@ -6,9 +6,9 @@ import type { Env } from "./env";
 import { normalizeDomainInput } from "./fetcher";
 import { injectMeta, reportMeta } from "./og";
 import { MailNotConfigured, type MailSender } from "./mail";
-import { hitRateLimit, RATE_RULES } from "./ratelimit";
+import { hitRateLimit, RATE_RULES, siteKey } from "./ratelimit";
 import { runScreening } from "./screening";
-import { brandDiagnosis, categoryCitedSnippets, categoryDiagnosis, categoryTopQueries, scoreWindowSize, genericContext, identityOf, provisionalScore, rescoreCategory, rescoreCompany, scoreHistory, searchStoredAnswers, toStored, weeklyMentions } from "./scoring";
+import { brandDiagnosis, categoryCitedSnippets, categoryDiagnosis, categoryTopQueries, scoreWindowSize, genericContext, identityOf, provisionalScore, rescoreCategory, rescoreCompany, scoreHistory, scoredDocsPassed, searchStoredAnswers, toStored, weeklyMentions } from "./scoring";
 import { verifyTurnstile } from "./turnstile";
 import { siteHasToken, VERIFY_FILE_PATH, VERIFY_META_NAME } from "./siteverify";
 import type { RunRequest } from "./engine";
@@ -34,6 +34,9 @@ const SITE_CHALLENGE_TTL_MS = 7 * 24 * 3600 * 1000;
 const MAGIC_LINK_TTL_MS = 30 * 60 * 1000;
 
 type C = Context<{ Bindings: Env }>;
+
+/** 확인 링크·사이트 코드에 같이 둔, 요청한 사람이 고른 값 */
+interface Pending { name: string | null; aliases_json: string | null; category_id: number | null; consent_marketing: number | null }
 
 function clientIp(c: C): string | null {
   return c.req.header("cf-connecting-ip") ?? null;
@@ -150,14 +153,15 @@ export function createApp(deps: AppDeps) {
     // fresh: 사이트를 고친 뒤 캐시를 건너뛰고 다시 읽기 (첫 방문에서 고치면 바로 오르게, 11-30). AI 호출 없음.
     const fresh = body?.fresh === true;
     const ipHash = await saltedHash(clientIp(c) ?? "unknown", c.env.HASH_SALT);
-    if (fresh) {
-      const rd = await hitRateLimit(c.env.DB, `rescreen:domain:${d.domain}`, RATE_RULES.rescreenPerDomain, now());
-      if (!rd.allowed) return c.json({ error: "rate_limited", retryAfterSec: rd.retryAfterSec }, 429);
-    }
     const rl = await hitRateLimit(c.env.DB, `screen:ip:${ipHash}`, RATE_RULES.screenPerIp, now());
     if (!rl.allowed) return c.json({ error: "rate_limited", retryAfterSec: rl.retryAfterSec }, 429);
     if (!(await verifyTurnstile(c.env.DB, c.env.TURNSTILE_SECRET, body?.turnstileToken, clientIp(c), deps.fetcher))) {
       return c.json({ error: "turnstile_failed" }, 403);
+    }
+    // 도메인 한도는 사람 확인을 통과한 요청만 센다. 먼저 세면 토큰 없는 요청 3번으로 남의 재확인을 1시간 막을 수 있었다 (리뷰 N2, 11-30)
+    if (fresh) {
+      const rd = await hitRateLimit(c.env.DB, `rescreen:domain:${d.domain}`, RATE_RULES.rescreenPerDomain, now());
+      if (!rd.allowed) return c.json({ error: "rate_limited", retryAfterSec: rd.retryAfterSec }, 429);
     }
     const cached = await c.env.DB.prepare("SELECT passed, results_json, created_at FROM screenings WHERE domain = ? ORDER BY id DESC LIMIT 1")
       .bind(d.domain).first<{ passed: number; results_json: string; created_at: string }>();
@@ -170,8 +174,9 @@ export function createApp(deps: AppDeps) {
     const catOf = company?.category_id ?? null;
     const result = await runScreening(who, await categoryCitedSnippets(c.env.DB, catOf), deps.fetcher, await categoryTopQueries(c.env.DB, catOf));
     await c.env.DB.prepare("INSERT INTO screenings (domain, passed, results_json) VALUES (?, ?, ?)").bind(d.domain, result.passed, JSON.stringify(result)).run();
-    // 등록된 회사면 점수도 바로 다시 계산 (기본기만 바뀜, AI 지표는 다음 측정)
-    if (company) await rescoreCompany(c.env.DB, company.id);
+    // 등록된 회사면 점수도 바로 다시 계산 (기본기만 바뀜, AI 지표는 다음 측정).
+    // 점수에 들어가는 항목 결과가 그대로면 건너뛴다: 익명 요청에서 재채점(CPU가 큰 작업)이 도는 횟수를 줄인다 (리뷰 H4)
+    if (company && (!cached || scoredDocsPassed(cached.results_json) !== scoredDocsPassed(JSON.stringify(result)))) await rescoreCompany(c.env.DB, company.id);
     return c.json({ cached: false, previousPassed: cached ? cached.passed : null, ...result, provisional: provisionalScore(result.passed), aiSearch: await searchStoredAnswers(c.env.DB, d.domain) });
   });
 
@@ -204,8 +209,8 @@ export function createApp(deps: AppDeps) {
       companyId = row!.id;
     }
     const token = randomToken();
-    await c.env.DB.prepare("INSERT INTO magic_links (token_hash, company_id, email, expires_at, name, aliases_json) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(await sha256Hex(token), companyId, b.email, now() + MAGIC_LINK_TTL_MS, b.name, JSON.stringify(b.aliases)).run();
+    await c.env.DB.prepare("INSERT INTO magic_links (token_hash, company_id, email, expires_at, name, aliases_json, category_id, consent_marketing) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(await sha256Hex(token), companyId, b.email, now() + MAGIC_LINK_TTL_MS, b.name, JSON.stringify(b.aliases), catId, b.consentMarketing ? 1 : 0).run();
     const origin = new URL(c.req.url).origin;
     try {
       // 토큰은 URL fragment(#)에 → 서버 로그·Referer에 남지 않음
@@ -222,16 +227,16 @@ export function createApp(deps: AppDeps) {
     const body = (await jsonBody(c)) as { token?: unknown } | null;
     if (typeof body?.token !== "string" || body.token.length < 20 || body.token.length > 200) return c.json({ error: "invalid_token" }, 400);
     const hash = await sha256Hex(body.token);
-    const link = await c.env.DB.prepare("SELECT company_id, email, expires_at, used_at, name, aliases_json FROM magic_links WHERE token_hash = ?")
-      .bind(hash).first<{ company_id: number; email: string; expires_at: number; used_at: number | null; name: string | null; aliases_json: string | null }>();
+    const link = await c.env.DB.prepare("SELECT company_id, email, expires_at, used_at, name, aliases_json, category_id, consent_marketing FROM magic_links WHERE token_hash = ?")
+      .bind(hash).first<{ company_id: number; email: string; expires_at: number; used_at: number | null } & Pending>();
     if (!link || link.used_at !== null || link.expires_at < now()) return c.json({ error: "invalid_token" }, 400);
     const used = await c.env.DB.prepare("UPDATE magic_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL").bind(now(), hash).run();
     if (!used.meta.changes) return c.json({ error: "invalid_token" }, 400);
     const manageToken = randomToken();
-    const first = await firstVerification(c.env.DB, link.company_id);
-    if (first) await adoptVerifierIdentity(c.env.DB, link.company_id, link.name, link.aliases_json);
-    await c.env.DB.prepare("UPDATE companies SET verified_at = COALESCE(verified_at, datetime('now')), owner_email = ?, manage_token_hash = ? WHERE id = ?")
+    const first = await claimFirstVerification(c.env.DB, link.company_id, link);
+    await c.env.DB.prepare("UPDATE companies SET owner_email = ?, manage_token_hash = ? WHERE id = ?")
       .bind(link.email, await sha256Hex(manageToken), link.company_id).run();
+    if (first) await rescoreCompany(c.env.DB, link.company_id);
     const co = await c.env.DB.prepare("SELECT domain FROM companies WHERE id = ?").bind(link.company_id).first<{ domain: string }>();
     const diagnosisStarted = first ? await startBrandDiagnosis(c, link.company_id) : false;
     return c.json({ manageToken, domain: co?.domain, diagnosisStarted });
@@ -262,8 +267,8 @@ export function createApp(deps: AppDeps) {
         .bind(d.domain, b.name, JSON.stringify(b.aliases), catId).first<{ id: number }>();
     }
     const token = `cgv-${randomToken(18)}`;
-    await c.env.DB.prepare("INSERT INTO site_challenges (token_hash, company_id, expires_at, name, aliases_json) VALUES (?, ?, ?, ?, ?)")
-      .bind(await sha256Hex(token), co!.id, now() + SITE_CHALLENGE_TTL_MS, b.name, JSON.stringify(b.aliases)).run();
+    await c.env.DB.prepare("INSERT INTO site_challenges (token_hash, company_id, expires_at, name, aliases_json, category_id) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(await sha256Hex(token), co!.id, now() + SITE_CHALLENGE_TTL_MS, b.name, JSON.stringify(b.aliases), catId).run();
     return c.json({
       token,
       expiresInDays: 7,
@@ -282,35 +287,37 @@ export function createApp(deps: AppDeps) {
     if (!rl.allowed) return c.json({ error: "rate_limited", retryAfterSec: rl.retryAfterSec }, 429);
     const hash = await sha256Hex(body.token);
     const ch = await c.env.DB
-      .prepare("SELECT s.company_id, s.expires_at, s.used_at, s.name, s.aliases_json FROM site_challenges s JOIN companies co ON co.id = s.company_id WHERE s.token_hash = ? AND co.domain = ?")
-      .bind(hash, d.domain).first<{ company_id: number; expires_at: number; used_at: number | null; name: string | null; aliases_json: string | null }>();
+      .prepare("SELECT s.company_id, s.expires_at, s.used_at, s.name, s.aliases_json, s.category_id FROM site_challenges s JOIN companies co ON co.id = s.company_id WHERE s.token_hash = ? AND co.domain = ?")
+      .bind(hash, d.domain).first<{ company_id: number; expires_at: number; used_at: number | null } & Omit<Pending, "consent_marketing">>();
     if (!ch || ch.used_at !== null || ch.expires_at < now()) return c.json({ error: "invalid_token" }, 400);
     const where = await siteHasToken(d.domain, body.token, deps.fetcher);
     if (!where) return c.json({ error: "token_not_found_on_site", meta: VERIFY_META_NAME, file: VERIFY_FILE_PATH }, 409);
     const used = await c.env.DB.prepare("UPDATE site_challenges SET used_at = ? WHERE token_hash = ? AND used_at IS NULL").bind(now(), hash).run();
     if (!used.meta.changes) return c.json({ error: "invalid_token" }, 400);
     const manageToken = randomToken();
-    const first = await firstVerification(c.env.DB, ch.company_id);
-    if (first) await adoptVerifierIdentity(c.env.DB, ch.company_id, ch.name, ch.aliases_json);
-    await c.env.DB.prepare("UPDATE companies SET verified_at = COALESCE(verified_at, datetime('now')), manage_token_hash = ? WHERE id = ?")
+    // 사이트 방법엔 메일 주소가 없으므로 결과 메일 동의는 끈 채로 시작한다
+    const first = await claimFirstVerification(c.env.DB, ch.company_id, { ...ch, consent_marketing: 0 });
+    await c.env.DB.prepare("UPDATE companies SET manage_token_hash = ? WHERE id = ?")
       .bind(await sha256Hex(manageToken), ch.company_id).run();
+    if (first) await rescoreCompany(c.env.DB, ch.company_id);
     const diagnosisStarted = first ? await startBrandDiagnosis(c, ch.company_id) : false;
     return c.json({ manageToken, method: where, domain: d.domain, diagnosisStarted });
   });
 
   /**
-   * 첫 소유 확인: 회사 이름·별칭을 "확인을 마친 사람이 넣은 값"으로 바꾼다.
-   * 남이 등록만 해 둔 도메인이면 그 사람이 넣은 이름으로 이름 진단(유료 호출)이 돌던 문제를 막는다.
+   * 첫 소유 확인. 회사 이름·별칭·업종·결과 메일 동의를 "확인을 마친 사람이 고른 값"으로 바꾼다.
+   * 남이 등록만 해 둔 도메인이면 그 사람이 고른 값이 진짜 주인 확인 뒤에도 남던 문제를 막는다 (리뷰 H1·N1, 11-30).
    * 이름 검사는 요청 시점에 이미 통과했다.
+   * 첫 확인 여부는 이 UPDATE가 바꾼 행 수로 정한다: 동시에 두 확인이 들어와도 이름 진단은 한 번만 시작된다 (리뷰 L2).
    */
-  async function adoptVerifierIdentity(db: D1Database, companyId: number, name: string | null, aliasesJson: string | null) {
-    if (!name) return;
-    await db.prepare("UPDATE companies SET name = ?, aliases_json = ? WHERE id = ? AND verified_at IS NULL").bind(name, aliasesJson ?? "[]", companyId).run();
-  }
-
-  async function firstVerification(db: D1Database, companyId: number) {
-    const row = await db.prepare("SELECT verified_at FROM companies WHERE id = ?").bind(companyId).first<{ verified_at: string | null }>();
-    return row !== null && row.verified_at === null;
+  async function claimFirstVerification(db: D1Database, companyId: number, p: Pending): Promise<boolean> {
+    const r = p.name
+      ? await db
+        .prepare("UPDATE companies SET verified_at = datetime('now'), name = ?, aliases_json = ?, category_id = ?, consent_marketing = ? WHERE id = ? AND verified_at IS NULL")
+        .bind(p.name, p.aliases_json ?? "[]", p.category_id, p.consent_marketing ? 1 : 0, companyId).run()
+      // 0004 이전에 만든 링크(값이 없음): 확인만 하고, 결과 메일 동의는 끈다
+      : await db.prepare("UPDATE companies SET verified_at = datetime('now'), consent_marketing = 0 WHERE id = ? AND verified_at IS NULL").bind(companyId).run();
+    return (r.meta.changes ?? 0) > 0;
   }
 
   /**
@@ -319,9 +326,15 @@ export function createApp(deps: AppDeps) {
    */
   async function startBrandDiagnosis(c: C, companyId: number): Promise<boolean> {
     if (!DEFAULT_TIER_PLAN.tiers.brand.triggers.includes("on_register")) return false;
-    const co = await c.env.DB.prepare("SELECT category_id FROM companies WHERE id = ?").bind(companyId).first<{ category_id: number | null }>();
-    await deps.startMeasurement(c.env, { tier: "brand", trigger: "on_register", categoryId: co?.category_id ?? null, companyId });
+    const co = await c.env.DB.prepare("SELECT domain, category_id FROM companies WHERE id = ?").bind(companyId).first<{ domain: string; category_id: number | null }>();
+    if (!co || !(await brandAllowed(c, co.domain))) return false;
+    await deps.startMeasurement(c.env, { tier: "brand", trigger: "on_register", categoryId: co.category_id, companyId });
     return true;
+  }
+
+  /** 이름 질문(유료) 시작 한도: 사이트당 주 3회. 회사를 지우고 다시 등록해도 기록은 남는다 (리뷰 H3) */
+  async function brandAllowed(c: C, domain: string): Promise<boolean> {
+    return (await hitRateLimit(c.env.DB, `brand:site:${siteKey(domain)}`, RATE_RULES.brandPerSite, now())).allowed;
   }
 
   async function ownerCompany(c: C) {
@@ -370,7 +383,7 @@ export function createApp(deps: AppDeps) {
         .bind(co.id, field, value).run();
     }
     let measurement: string | null = null;
-    if ((before?.n ?? 0) === 0 && DEFAULT_TIER_PLAN.tiers.brand.triggers.includes("on_register")) {
+    if ((before?.n ?? 0) === 0 && DEFAULT_TIER_PLAN.tiers.brand.triggers.includes("on_register") && (await brandAllowed(c, co.domain))) {
       measurement = await deps.startMeasurement(c.env, { tier: "brand", trigger: "on_register", categoryId: co.category_id, companyId: co.id });
     }
     return c.json({ ok: true, measurementStarted: measurement !== null });
@@ -393,8 +406,10 @@ export function createApp(deps: AppDeps) {
   app.post("/api/manage/accuracy", async (c) => {
     const co = await ownerCompany(c);
     if (!co) return c.json({ error: "unauthorized" }, 401);
-    const rl = await hitRateLimit(c.env.DB, `accuracy:company:${co.id}`, RATE_RULES.accuracyPerCompany, now());
+    // 회사 id 대신 도메인으로 센다: 지우고 다시 등록하면 새 id라 한도가 다시 열렸다 (리뷰 L3)
+    const rl = await hitRateLimit(c.env.DB, `accuracy:domain:${co.domain}`, RATE_RULES.accuracyPerCompany, now());
     if (!rl.allowed) return c.json({ error: "rate_limited", retryAfterSec: rl.retryAfterSec }, 429);
+    if (!(await brandAllowed(c, co.domain))) return c.json({ error: "rate_limited", retryAfterSec: RATE_RULES.brandPerSite.windowSec }, 429);
     const id = await deps.startMeasurement(c.env, { tier: "brand", trigger: "on_owner_request", categoryId: co.category_id, companyId: co.id });
     return c.json({ queued: true, id }, 202);
   });

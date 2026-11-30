@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, explainError } from "../api";
 import { manageStore } from "../lib/manage";
 import { Link } from "../router";
@@ -21,8 +21,14 @@ function loadChallenge(d: string): Challenge | null {
  * 이름 질문(유료 호출)은 소유 확인을 마친 회사만 돈다: 익명 방문자가 남의 회사 이름으로 비용을 쓰지 못하게.
  * 회사 메일이 있으면 링크 한 번(메일 발송 설정 후), 없으면 사이트에 태그 한 줄.
  */
-export function InlineVerify({ domain, onVerified }: { domain: string; onVerified: () => void }) {
+export function InlineVerify({ domain, category: shown, onVerified }: { domain: string; category?: string | null; onVerified: () => void }) {
   const [name, setName] = useState("");
+  // 업종도 확인하는 사람이 고른 값으로 정해진다 (먼저 등록한 사람이 고른 업종은 남지 않음). 지금 보이는 업종을 기본으로
+  const [category, setCategory] = useState(shown ?? "");
+  const [categories, setCategories] = useState<{ slug: string; name: string }[]>([]);
+  useEffect(() => {
+    api.categories().then((r) => setCategories(Array.isArray(r.categories) ? r.categories : [])).catch(() => setCategories([]));
+  }, []);
   const [email, setEmail] = useState("");
   const [useMail, setUseMail] = useState(true);
   const [consent, setConsent] = useState(false);
@@ -49,10 +55,10 @@ export function InlineVerify({ domain, onVerified }: { domain: string; onVerifie
     setError(null);
     try {
       if (useMail) {
-        await api.registerByEmail({ domain, name, email, consentRequired: true, consentMarketing: weekly, turnstileToken: token });
+        await api.registerByEmail({ domain, name, categorySlug: category || undefined, email, consentRequired: true, consentMarketing: weekly, turnstileToken: token });
         setStep("mail");
       } else {
-        setChallenge(await api.siteStart({ domain, name, consentRequired: true, turnstileToken: token }));
+        setChallenge(await api.siteStart({ domain, name, categorySlug: category || undefined, consentRequired: true, turnstileToken: token }));
         setStep("site");
       }
     } catch (err) {
@@ -100,6 +106,15 @@ export function InlineVerify({ domain, onVerified }: { domain: string; onVerifie
         <form onSubmit={start} className="stack-sm">
           <label className="field" htmlFor="iv-name">서비스 이름</label>
           <input className="inp" id="iv-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required />
+          {categories.length > 0 && (
+            <>
+              <label className="field" htmlFor="iv-cat">업종</label>
+              <select className="inp" id="iv-cat" value={category} onChange={(e) => setCategory(e.target.value)}>
+                <option value="">업종 없이 (이름으로 묻는 진단만)</option>
+                {categories.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
+              </select>
+            </>
+          )}
           <div role="radiogroup" aria-label="확인 방법" className="stack-sm">
             <label className="chk"><input type="radio" name="iv-m" checked={useMail} onChange={() => setUseMail(true)} /> <span>회사 메일로 링크 받기 (@{domain})</span></label>
             <label className="chk"><input type="radio" name="iv-m" checked={!useMail} onChange={() => setUseMail(false)} /> <span>사이트에 태그 한 줄 넣기</span></label>

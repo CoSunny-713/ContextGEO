@@ -6,8 +6,21 @@ export interface CompanyIdentity {
   domain: string; // 예: "example.com" (소문자, www 없음)
 }
 
+/**
+ * 정규화 결과를 기억해 둔다. 같은 답변 본문을 이름·별칭·도메인마다, 같은 업종의 회사마다 다시 정규화하던 것이
+ * 재채점 CPU의 대부분이었다 (Workers 무료 플랜 요청당 10ms, 리뷰 H4). 결과는 같다: 순수 함수의 캐시.
+ */
+const NORMALIZED = new Map<string, string>();
+const NORMALIZED_MAX = 512;
+
 export function normalizeText(s: string): string {
-  return s.normalize("NFKC").toLowerCase().replace(/\s+/g, " ");
+  const hit = NORMALIZED.get(s);
+  if (hit !== undefined) return hit;
+  // /\s+/g → " " 와 같은 결과. 홑 공백까지 매번 바꾸지 않게 두 칸 이상이거나 공백이 아닌 빈칸만 고른다 (3배 빠름)
+  const out = s.normalize("NFKC").toLowerCase().replace(/\s{2,}|[^\S ]/g, " ");
+  if (NORMALIZED.size >= NORMALIZED_MAX) NORMALIZED.clear();
+  NORMALIZED.set(s, out);
+  return out;
 }
 
 function escapeRe(s: string): string {

@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { BudgetLedger, capsFromEnv, emptyLedger, type BudgetPort, type LedgerState, type ReserveResult } from "./budget";
+import { BudgetLedger, capsFromEnv, emptyLedger, type BudgetPort, type LedgerState, type Pool, type ReserveResult } from "./budget";
 
 export class BudgetCounter extends DurableObject<{ DAILY_CAP_USD?: string; MONTHLY_CAP_USD?: string }> {
   private async ledger(): Promise<BudgetLedger> {
@@ -9,9 +9,9 @@ export class BudgetCounter extends DurableObject<{ DAILY_CAP_USD?: string; MONTH
   private async save(l: BudgetLedger) {
     await this.ctx.storage.put("ledger", l.state);
   }
-  async reserve(amountMicro: number): Promise<ReserveResult> {
+  async reserve(amountMicro: number, pool: Pool = "shared"): Promise<ReserveResult> {
     const l = await this.ledger();
-    const r = l.reserve(amountMicro, new Date(), crypto.randomUUID());
+    const r = l.reserve(amountMicro, new Date(), crypto.randomUUID(), pool === "company" ? "company" : "shared");
     await this.save(l);
     return r;
   }

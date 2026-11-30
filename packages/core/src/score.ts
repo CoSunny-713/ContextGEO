@@ -144,18 +144,47 @@ export function computeScore(input: ScoreInput, opts: { iterations?: number; see
   const groups = [...byPrompt.values()];
   const claims = input.claims;
 
-  const totals: number[] = [];
+  // 부트스트랩 반복은 질문 묶음별 개수만 더하면 된다 (응답 배열을 매번 새로 만들지 않음).
+  // 결과는 응답을 이어 붙여 다시 세던 방식과 같다: 같은 난수 순서, 같은 계산 순서 (Workers 무료 플랜 CPU 10ms, 리뷰 H4)
+  const stats = groups.map((list) => {
+    let mentioned = 0, recommended = 0, withCites = 0, ownCites = 0;
+    for (const r of list) {
+      if (r.mentioned) mentioned++;
+      if (r.recommended) recommended++;
+      if (r.hasCitations) { withCites++; if (r.citesOwnDomain) ownCites++; }
+    }
+    return { n: list.length, mentioned, recommended, withCites, ownCites };
+  });
+  const claimDecidable = claims?.map((c) => c.verdict !== "unverifiable") ?? [];
+  const claimCorrect = claims?.map((c) => c.verdict === "correct") ?? [];
+  const keys = Object.keys(metrics) as MetricKey[];
+  const totalWeight = keys.reduce((acc, k) => acc + metrics[k].maxPoints, 0);
+  const accWeight = metrics.accuracy.maxPoints;
+  const docsPoints = metrics.docs.points;
+  const rateOf = (k: number, n: number) => (n === 0 ? 0 : k / n);
+
+  const totals: number[] = new Array(iterations);
   for (let i = 0; i < iterations; i++) {
-    const resampled: ResponseObs[] = [];
+    let n = 0, mentioned = 0, recommended = 0, withCites = 0, ownCites = 0;
     for (let g = 0; g < groups.length; g++) {
-      resampled.push(...groups[Math.floor(rand() * groups.length)]!);
+      const st = stats[Math.floor(rand() * groups.length)]!;
+      n += st.n; mentioned += st.mentioned; recommended += st.recommended; withCites += st.withCites; ownCites += st.ownCites;
     }
-    let claimSample: ClaimObs[] | null = null;
+    let accPending = true;
+    let accPoints = 0;
     if (claims !== null) {
-      claimSample = [];
-      for (let c = 0; c < claims.length; c++) claimSample.push(claims[Math.floor(rand() * claims.length)]!);
+      let decidable = 0, correct = 0;
+      for (let c = 0; c < claims.length; c++) {
+        const j = Math.floor(rand() * claims.length);
+        if (claimDecidable[j]) { decidable++; if (claimCorrect[j]) correct++; }
+      }
+      accPending = decidable < MEASUREMENT_SPEC.minAccuracyClaims;
+      if (!accPending) accPoints = points(cfg, "accuracy", rateOf(correct, decidable));
     }
-    totals.push(sum(computePoint(cfg, { docsPassed: input.docsPassed, responses: resampled, claims: claimSample }, true)));
+    // sum()과 같은 순서로 더한다: docs, discovery, recommendation, accuracy, citation
+    const raw = 0 + docsPoints + points(cfg, "discovery", rateOf(mentioned, n)) + points(cfg, "recommendation", rateOf(recommended, n)) + accPoints + points(cfg, "citation", rateOf(ownCites, withCites));
+    const activeWeight = totalWeight - (accPending ? accWeight : 0);
+    totals[i] = activeWeight === 0 ? 0 : (raw * totalWeight) / activeWeight;
   }
   totals.sort((a, b) => a - b);
   const ci = groups.length === 0 && claims === null ? { low: total, high: total } : {

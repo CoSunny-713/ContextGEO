@@ -1,7 +1,7 @@
 import { fillTemplate, MEASUREMENT_SPEC, revalidateClaims, revalidateRecommendations, type TierId, type TierPlan, type Trigger } from "@geo/core";
 import type { BudgetPort } from "./budget";
 import { ASK_RESERVE_MICRO, costMicro, JUDGE_RESERVE_MICRO, type LlmClient } from "./llm";
-import { rescoreCategory, rescoreCompany } from "./scoring";
+import { categoryCompanyIds, rescoreCompany } from "./scoring";
 
 /**
  * 측정 엔진. Workflows의 step과 같은 모양(StepLike)만 받으므로 테스트에서 가짜 step으로 끝까지 돌릴 수 있다.
@@ -53,6 +53,13 @@ verdict: correct(정답과 일치), wrong(정답과 다름), unverifiable(정답
 
 type AskStepResult = { responseId: number; costMicro: number } | { blocked: true; reason: string };
 
+/**
+ * 하루 예산에 막히면 하루 쉬고 같은 질문부터 이어서 한다 (최대 이 횟수). 월 상한은 하루 쉬어도 안 풀리므로 바로 멈춘다.
+ * 예전엔 막히면 그 자리에서 끝나 그 주 업종 답변이 전부 버려졌다 (리뷰 H3, 11-30).
+ */
+export const MAX_BUDGET_WAITS = 3;
+const DAY_MS = 24 * 3600 * 1000;
+
 export async function runTier(deps: EngineDeps, step: StepLike, req: RunRequest): Promise<RunOutcome> {
   const tier = deps.plan.tiers[req.tier];
   if (!tier.enabled || !tier.triggers.includes(req.trigger)) {
@@ -97,34 +104,47 @@ export async function runTier(deps: EngineDeps, step: StepLike, req: RunRequest)
     ctx.prompts.forEach((p, i) => slots.push({ p, rep, day: ((rep - 1) * ctx.prompts.length + i) % days }));
   }
 
+  const pool = tier.sharedAcrossCategory ? "shared" : "company";
+  const askOnce = async (p: (typeof ctx.prompts)[number], rep: number): Promise<AskStepResult> => {
+    const existing = await deps.db.prepare("SELECT id, cost_micro_usd FROM responses WHERE run_id = ? AND prompt_id = ? AND repetition = ?")
+      .bind(runId, p.id, rep).first<{ id: number; cost_micro_usd: number }>();
+    if (existing) return { responseId: existing.id, costMicro: existing.cost_micro_usd };
+    const resv = await deps.budget.reserve(Math.ceil(ASK_RESERVE_MICRO), pool);
+    if (!resv.ok) return { blocked: true as const, reason: resv.reason };
+    let answer;
+    try {
+      answer = await deps.llm.ask(p.text);
+    } catch (e) {
+      await deps.budget.release(resv.id);
+      throw e; // step 재시도
+    }
+    const c = costMicro(answer.usage);
+    await deps.budget.settle(resv.id, c);
+    const row = await deps.db
+      .prepare(`INSERT INTO responses (run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd, search_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
+      .bind(runId, p.id, rep, p.text, answer.model, answer.stopReason, answer.text, JSON.stringify(answer.citations), JSON.stringify(answer.usage), c, JSON.stringify(answer.search))
+      .first<{ id: number }>();
+    return { responseId: row!.id, costMicro: c };
+  };
+
   const responseIds: number[] = [];
   let cost = 0;
+  let waits = 0;
   for (let day = 0; day < days; day++) {
-    if (day > 0 && step.sleep) await step.sleep(`wait-day:${day}`, 24 * 3600 * 1000);
+    if (day > 0 && step.sleep) await step.sleep(`wait-day:${day}`, DAY_MS);
     const todays: number[] = [];
     for (const { p, rep } of slots.filter((x) => x.day === day)) {
-      const r: AskStepResult = await step.do(`ask:${p.id}:${rep}`, async () => {
-        const existing = await deps.db.prepare("SELECT id, cost_micro_usd FROM responses WHERE run_id = ? AND prompt_id = ? AND repetition = ?")
-          .bind(runId, p.id, rep).first<{ id: number; cost_micro_usd: number }>();
-        if (existing) return { responseId: existing.id, costMicro: existing.cost_micro_usd };
-        const resv = await deps.budget.reserve(Math.ceil(ASK_RESERVE_MICRO));
-        if (!resv.ok) return { blocked: true as const, reason: resv.reason };
-        let answer;
-        try {
-          answer = await deps.llm.ask(p.text);
-        } catch (e) {
-          await deps.budget.release(resv.id);
-          throw e; // step 재시도
-        }
-        const c = costMicro(answer.usage);
-        await deps.budget.settle(resv.id, c);
-        const row = await deps.db
-          .prepare(`INSERT INTO responses (run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd, search_json)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
-          .bind(runId, p.id, rep, p.text, answer.model, answer.stopReason, answer.text, JSON.stringify(answer.citations), JSON.stringify(answer.usage), c, JSON.stringify(answer.search))
-          .first<{ id: number }>();
-        return { responseId: row!.id, costMicro: c };
-      });
+      let r: AskStepResult;
+      for (let attempt = 0; ; attempt++) {
+        // 막힌 결과도 step 캐시에 남으므로, 다시 시도할 때는 step 이름을 바꾼다
+        r = await step.do(attempt === 0 ? `ask:${p.id}:${rep}` : `ask:${p.id}:${rep}:after-wait:${attempt}`, () => askOnce(p, rep));
+        if (!("blocked" in r)) break;
+        const daily = r.reason === "daily_cap" || r.reason === "company_daily_cap";
+        if (!daily || !step.sleep || waits >= MAX_BUDGET_WAITS) break;
+        waits++;
+        await step.sleep(`budget-wait:${waits}`, DAY_MS);
+      }
       if ("blocked" in r) {
         await step.do("mark-budget-blocked", async () => {
           await deps.db.prepare("UPDATE measurement_runs SET status = 'budget_blocked', cost_micro_usd = ?, finished_at = datetime('now') WHERE id = ?").bind(cost, runId).run();
@@ -145,15 +165,19 @@ export async function runTier(deps: EngineDeps, step: StepLike, req: RunRequest)
   await step.do("finish-run", async () => {
     await deps.db.prepare("UPDATE measurement_runs SET status = 'done', cost_micro_usd = ?, finished_at = datetime('now') WHERE id = ?").bind(cost, runId).run();
   });
-  await step.do("rescore", async () => {
-    if (tier.sharedAcrossCategory) await rescoreCategory(deps.db, req.categoryId!);
-    else await rescoreCompany(deps.db, req.companyId!);
-  });
+  // 회사 하나 = step 하나. 업종 회사 전부를 한 step에서 다시 채점하면 무료 플랜 step당 CPU 10ms를 넘을 수 있다 (리뷰 H4, 11-30)
+  if (tier.sharedAcrossCategory) {
+    const ids = await step.do("rescore:list", async () => categoryCompanyIds(deps.db, req.categoryId!));
+    for (const id of ids) await step.do(`rescore:${id}`, async () => { await rescoreCompany(deps.db, id); });
+  } else {
+    await step.do("rescore", async () => { await rescoreCompany(deps.db, req.companyId!); });
+  }
   return { runId, status: "done", responses: responseIds.length, costMicro: cost };
 }
 
 /** 응답 1개 판정. 반환값 = 비용(micro). 예산 부족이면 판정 없이(NULL) 남기고 0을 반환 → 해당 응답은 추천 아님으로 계산. */
 async function judgeResponse(deps: EngineDeps, responseId: number, req: RunRequest): Promise<number> {
+  const pool = deps.plan.tiers[req.tier].sharedAcrossCategory ? "shared" : "company";
   const done = await deps.db.prepare("SELECT 1 AS x FROM judgements WHERE response_id = ?").bind(responseId).first();
   if (done) return 0;
   const resp = await deps.db.prepare("SELECT text FROM responses WHERE id = ?").bind(responseId).first<{ text: string }>();
@@ -171,7 +195,7 @@ async function judgeResponse(deps: EngineDeps, responseId: number, req: RunReque
     factsText = results.map((f) => `${f.field}: ${f.value}`).join("\n");
   }
 
-  const resv = await deps.budget.reserve(Math.ceil(JUDGE_RESERVE_MICRO));
+  const resv = await deps.budget.reserve(Math.ceil(JUDGE_RESERVE_MICRO), pool);
   if (!resv.ok) return 0; // 판정 행 없음 → 다음 실행에서 재시도 가능
   let out;
   try {
