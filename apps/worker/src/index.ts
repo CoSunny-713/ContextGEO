@@ -1,3 +1,4 @@
+import { MEASUREMENT_SPEC } from "@geo/core";
 import { createApp } from "./app";
 import { budgetStub } from "./budget-do";
 import { dailyCleanup } from "./cleanup";
@@ -28,7 +29,11 @@ export default {
       ctx.waitUntil(dailyCleanup(env.DB));
       return;
     }
-    const { results } = await env.DB.prepare("SELECT id FROM categories").all<{ id: number }>();
-    ctx.waitUntil(Promise.all(results.map((r) => env.MEASURE_WORKFLOW.create({ params: { tier: "category", trigger: "weekly", categoryId: r.id } }))));
+    // 이 사양으로 끝난 측정이 있는 카테고리는 일주일에 나눠서, 처음인 카테고리는 즉시 한 번에 (첫 진단은 바로 보여야 함)
+    const { results } = await env.DB.prepare(
+      `SELECT c.id, EXISTS (SELECT 1 FROM measurement_runs m WHERE m.category_id = c.id AND m.tier = 'category' AND m.status = 'done' AND m.spec_version = ?) AS measured
+       FROM categories c`,
+    ).bind(MEASUREMENT_SPEC.version).all<{ id: number; measured: number }>();
+    ctx.waitUntil(Promise.all(results.map((r) => env.MEASURE_WORKFLOW.create({ params: { tier: "category", trigger: "weekly", categoryId: r.id, spread: r.measured === 1 } }))));
   },
 } satisfies ExportedHandler<Env>;

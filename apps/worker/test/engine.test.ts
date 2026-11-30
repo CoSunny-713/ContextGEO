@@ -92,7 +92,7 @@ describe("runTier — 카테고리 측정 (P2-3 수용 테스트, fixture로 끝
     const plan: TierPlan = structuredClone(DEFAULT_TIER_PLAN);
     plan.ladderEnabled = true;
     plan.tiers.usecase = { ...plan.tiers.usecase, enabled: true, prompts: 1, runs: 1, triggers: ["on_register"] };
-    await db.prepare("INSERT INTO prompts (category_id, tier, ordinal, template, spec_version) VALUES (1, 'usecase', 1, '강의 받아쓰기 서비스 있어?', 'v3.0')").run();
+    await db.prepare("INSERT INTO prompts (category_id, tier, ordinal, template, spec_version) VALUES (1, 'usecase', 1, '강의 받아쓰기 서비스 있어?', 'v4.0')").run();
     const fake = llm();
     const out = await runTier({ db, llm: fake, budget: new LedgerBudget(), plan }, fakeStep(), { tier: "usecase", trigger: "on_register", categoryId: 1, companyId: 1 });
     expect(out.status).toBe("done");
@@ -128,5 +128,52 @@ describe("runTier — 브랜드(정확도)", () => {
     expect(fake.judges).toBe(0);
     const s = await db.prepare("SELECT metrics_json FROM scores WHERE company_id = 1").first<{ metrics_json: string }>();
     expect(JSON.parse(s!.metrics_json).accuracy.pending).toBe(true);
+  });
+});
+
+describe("v4: 일주일 분산 실행·검색 기록·카테고리 없는 브랜드 진단", () => {
+  it("spread면 7일에 나눠 실행하고, 같은 질문의 두 번째 실행은 다른 날 (레드팀 2-1)", async () => {
+    const fake = llm();
+    const sleeps: string[] = [];
+    const base = fakeStep();
+    const day = new Map<string, number>();
+    let today = 0;
+    const step = {
+      ...base,
+      do: <T,>(name: string, fn: () => Promise<T>) => { if (name.startsWith("ask:")) day.set(name, today); return base.do(name, fn); },
+      sleep: async (name: string) => { sleeps.push(name); today++; },
+    };
+    const out = await runTier({ db, llm: fake, budget: new LedgerBudget(), plan: DEFAULT_TIER_PLAN }, step, { tier: "category", trigger: "weekly", categoryId: 1, spread: true });
+    expect(out.responses).toBe(20);
+    expect(sleeps).toHaveLength(6);
+    const perDay = [0, 1, 2, 3, 4, 5, 6].map((d) => [...day.values()].filter((x) => x === d).length);
+    expect(perDay).toEqual([3, 3, 3, 3, 3, 3, 2]);
+    const prompts = await db.prepare("SELECT id FROM prompts WHERE tier = 'category' ORDER BY ordinal").all<{ id: number }>();
+    for (const p of prompts.results) expect(day.get(`ask:${p.id}:1`)).not.toBe(day.get(`ask:${p.id}:2`));
+  });
+
+  it("응답마다 검색어·검색 결과를 저장하고, 잘린 답변은 점수 표본에서 뺀다 (2-5)", async () => {
+    const fake = new FakeLlm((p, n) => ({
+      text: "1. 다글로\n2. 클로바노트\n",
+      citations: [],
+      search: { searched: true, queries: [`${p} 검색`], results: [{ url: "https://daglo.ai/" }], error: null },
+      stopReason: n <= 2 ? "max_tokens" : "end_turn",
+    }));
+    await runTier({ db, llm: fake, budget: new LedgerBudget(), plan: DEFAULT_TIER_PLAN }, fakeStep(), { tier: "category", trigger: "weekly", categoryId: 1 });
+    const r = await db.prepare("SELECT search_json FROM responses ORDER BY id LIMIT 1").first<{ search_json: string }>();
+    expect(JSON.parse(r!.search_json).queries[0]).toContain("검색");
+    const s = await db.prepare("SELECT sample_size, metrics_json FROM scores WHERE company_id = 1 ORDER BY id DESC").first<{ sample_size: number; metrics_json: string }>();
+    expect(s!.sample_size).toBe(18);
+    expect(JSON.parse(s!.metrics_json).discovery.n).toBe(18);
+  });
+
+  it("카테고리가 없는 회사도 공통 브랜드 질문으로 진단", async () => {
+    await db.prepare("UPDATE companies SET category_id = NULL WHERE id = 2").run();
+    const fake = llm();
+    const out = await runTier({ db, llm: fake, budget: new LedgerBudget(), plan: DEFAULT_TIER_PLAN }, fakeStep(), { tier: "brand", trigger: "on_register", categoryId: null, companyId: 2 });
+    expect(out.status).toBe("done");
+    expect(fake.asks).toEqual(["뉴코은 어떤 서비스야?", "뉴코 가격 알려줘", "뉴코는 누구를 위한 서비스야?"]);
+    const run = await db.prepare("SELECT category_id FROM measurement_runs WHERE id = ?").bind(out.runId).first<{ category_id: number | null }>();
+    expect(run!.category_id).toBeNull();
   });
 });

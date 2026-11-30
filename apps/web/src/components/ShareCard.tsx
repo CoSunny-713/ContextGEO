@@ -6,7 +6,7 @@ import type { RankKey } from "./Character";
  * 공유 카드 1080×1080 (Threads·LinkedIn 정사각). 예상도 "직급 공개" 화면을 카드로 옮긴 것.
  * 캔버스 하나로 미리보기와 PNG 저장을 같이 한다 (페이지 웹폰트를 그대로 씀).
  */
-export interface CardExtra { dept: string | null; date: string; quote: string | null }
+export interface CardExtra { dept: string | null; date: string; quote: string | null; prompts?: number; answers?: number }
 
 const S = 1080;
 const INK = "#1C1F25";
@@ -137,7 +137,9 @@ export function drawCard(ctx: CanvasRenderingContext2D, v: View, initial: string
 
   ctx.fillStyle = MUTE;
   ctx.font = `400 24px ${SANS}`;
-  ctx.fillText("Claude 웹 검색 API 기준 · 실제 앱 답변과 다를 수 있음", L, S - 60);
+  // 레드팀 2-7: 카드만 떠돌아도 범위가 보이게 (어떤 AI, 몇 개)
+  const n = x.prompts && x.answers ? ` · 질문 ${x.prompts}개 · 답변 ${x.answers}개` : "";
+  ctx.fillText(`Claude API 기준${n} · 앱 답변과 다를 수 있음`, L, S - 60);
 
   // 도장
   ctx.save();

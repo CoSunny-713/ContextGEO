@@ -12,6 +12,7 @@ export function Manage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [screening, setScreening] = useState<Screening | null>(null);
   const [facts, setFacts] = useState({ price: "", target: "", feature: "" });
+  const [ident, setIdent] = useState({ name: "", aliases: "" });
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   if (!token) {
@@ -48,12 +49,24 @@ export function Manage() {
       <button className="btn" type="button" disabled={busy !== null} onClick={() => act("recheck", async () => {
         const r = await api.recheckDocs(token);
         setScreening(r.screening);
-        return `기본기 ${r.screening.passed}/6${r.total !== null ? ` · 총점 ${r.total.toFixed(1)}점` : ""}`;
+        return `기본기 ${r.screening.passed}/4${r.total !== null ? ` · 총점 ${r.total.toFixed(1)}점` : ""}`;
       })}>{busy === "recheck" ? "사이트 읽는 중…" : "고쳤어요, 기본기 다시 확인"}</button>
       {screening && screening.checks.map((c) => <CheckRow key={c.id} check={c} />)}
 
+      <h2 className="t2">AI 답변에서 찾을 이름</h2>
+      <p className="small">처음 등록할 때 넣은 이름을 바꿀 수 있어요. 별칭은 소유를 확인한 회사만 점수에 써요. 업종 이름이나 흔한 말(예: 회의록)은 다른 회사 답변까지 우리로 잡혀서 거절해요.</p>
+      <label className="field" htmlFor="i-name">서비스 이름</label>
+      <input className="inp" id="i-name" value={ident.name} onChange={(e) => setIdent({ ...ident, name: e.target.value })} maxLength={60} />
+      <label className="field" htmlFor="i-alias">별칭 (쉼표로 구분, 최대 5개)</label>
+      <input className="inp" id="i-alias" value={ident.aliases} onChange={(e) => setIdent({ ...ident, aliases: e.target.value })} placeholder="예: SampleNote, 샘플 노트" maxLength={200} />
+      <button className="btn line" type="button" disabled={busy !== null || ident.name.trim() === ""} onClick={() => act("ident", async () => {
+        const aliases = ident.aliases.split(",").map((a) => a.trim()).filter(Boolean).slice(0, 5);
+        await api.identity(token, { name: ident.name.trim(), aliases });
+        return "이름을 바꾸고 점수를 다시 계산했어요.";
+      })}>이름 저장</button>
+
       <h2 className="t2">정확도 정답 등록</h2>
-      <p className="small">AI가 우리를 맞게 말하는지 판정할 기준입니다. 처음 등록하면 브랜드 질문 3개를 한 번 실행합니다.</p>
+      <p className="small">AI가 우리를 맞게 말하는지 판정할 기준이에요. 처음 저장하면 이름으로 묻는 질문 3개를 한 번 더 실행해 틀린 말을 찾아요.</p>
       <label className="field" htmlFor="f-price">가격</label>
       <input className="inp" id="f-price" value={facts.price} onChange={(e) => setFacts({ ...facts, price: e.target.value })} placeholder="예: 5명까지 무료, 이후 1인당 월 9,900원" maxLength={300} />
       <label className="field" htmlFor="f-target">대상</label>

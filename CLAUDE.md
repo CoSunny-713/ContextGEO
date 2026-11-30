@@ -7,7 +7,7 @@
 - `packages/core` — 점수·Wilson·부트스트랩·직급·문턱·질문 tier 설정·판정 재검증 (순수 함수)
 - `apps/worker` — Cloudflare Worker (Hono API) + D1 + Durable Object(예산 카운터) + Workflows(측정)
 - `apps/web` — React + Vite (CSR). Worker static assets로 같은 도메인에서 서빙
-- 기획 원본: 프로젝트 공유 폴더 `planning/` (측정 사양의 유일한 기준은 판정기준 v3)
+- 기획 원본: 프로젝트 공유 폴더 `planning/` (측정 사양의 유일한 기준은 판정기준 v4 `Context_GEO_판정기준_v4_진단중심_2026-11-29.md`)
 
 ## 절대 규칙
 1. 비밀값을 코드·커밋·로그·PR·채팅에 쓰지 않는다. **`ANTHROPIC_API_KEY` 환경 변수를 만들거나 요구하지 않는다** (Claude Code가 구독 대신 API로 과금됨). 서비스 키는 Cloudflare Secret `GEO_CLAUDE_KEY`에만.

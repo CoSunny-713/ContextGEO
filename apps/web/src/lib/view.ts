@@ -59,13 +59,13 @@ export function viewOf(r: Report, who: string): View | null {
     rank = s.rank as RankKey;
     total = s.total;
     const { k, n } = s.metrics.discovery;
-    line = k === 0 ? `AI 답변 ${n}개에 한 번도 안 나왔어요. AI가 아직 모르는 회사예요.` : `AI 답변 ${n}개 중 ${k}번 나왔어요.`;
+    line = k === 0 ? `Claude 답변 ${n}개에 한 번도 안 나왔어요. AI가 아직 모르는 회사예요.` : `최근 Claude 답변 ${n}개 중 ${k}번 나왔어요.`;
   } else if (r.provisional) {
     rank = r.provisional.rank as RankKey;
     total = r.provisional.total;
     const a = r.aiSearch;
     line = !a || a.checked === 0
-      ? `기본기 ${r.provisional.docsPassed}/6만으로 매긴 직급이에요. 등록하면 매주 월요일 AI 답변 20개에서 찾아요.`
+      ? `기본기 ${r.provisional.docsPassed}/4만으로 매긴 직급이에요. 등록하면 매주 Claude 답변 20개에서 찾아요.`
       : `최근 AI 답변 ${a.checked}개에서 이 도메인은 ${a.mentioned === 0 ? "한 번도 안 보였어요" : `${a.mentioned}번 보였어요`}. 회사 이름으로 찾으려면 등록해 주세요.`;
   } else return null;
   const rankName = RANK_ORDER.find((x) => x.id === rank)?.name ?? "인턴";
@@ -75,15 +75,18 @@ export function viewOf(r: Report, who: string): View | null {
     const before = RANK_ORDER.findIndex((x) => x.id === r.weekAgo!.rank);
     const now = RANK_ORDER.findIndex((x) => x.id === rank);
     const d = Math.round((total - r.weekAgo.total) * 10) / 10;
-    const pts = d === 0 ? "점수는 그대로예요" : `${d > 0 ? "+" : ""}${d.toFixed(1)}점`;
+    // 점수 차이가 오차 범위 안이면(scoreChange "same") 숫자 차이를 변화로 부르지 않는다 (레드팀 2-2)
+    const same = r.scoreChange === "same" || d === 0;
+    const pts = same ? "비슷해요 (오차 범위 안)" : `${d > 0 ? "+" : ""}${d.toFixed(1)}점`;
     const steps = ["", "한", "두", "세", "네", "다섯"][Math.abs(now - before)];
-    delta = now > before ? `${RANK_ORDER[before]!.name}에서 ${steps} 칸 올랐어요. 지난주보다 ${pts}.`
-      : now < before ? `${RANK_ORDER[before]!.name}에서 ${steps} 칸 내려왔어요. 지난주보다 ${pts}.`
-      : d === 0 ? "지난주와 같아요." : `지난주보다 ${pts}.`;
+    const vs = same ? `점수는 ${pts}` : `지난주보다 ${pts}`;
+    delta = now > before ? `${RANK_ORDER[before]!.name}에서 ${steps} 칸 올랐어요. ${vs}.`
+      : now < before ? `${RANK_ORDER[before]!.name}에서 ${steps} 칸 내려왔어요. ${vs}.`
+      : same ? "지난주와 비슷해요 (오차 범위 안)." : `지난주보다 ${pts}.`;
   }
   return { who, rank, rankName, total, next: nextOf(total, rank), title, returnTitle: `이번 주는\n${copula(rankName)}`, line, delta, registered: r.registered };
 }
 
 export function shareText(v: View, url: string): string {
-  return `${v.who}, AI 회사 직급 ‘${v.rankName}’\n${v.line}\n${url}`;
+  return `${v.who}, AI 회사 직급 ‘${v.rankName}’ (Claude API 기준)\n${v.line}\n${url}`;
 }

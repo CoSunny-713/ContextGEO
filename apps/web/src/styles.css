@@ -230,3 +230,17 @@ code, .mono { font-family: ui-monospace, monospace; font-size: 13px; background:
 .night .notice { background: var(--dark-panel); color: var(--dark-mute); box-shadow: inset 0 0 0 1px var(--dark-line); }
 .night .alert { background: var(--dark-panel); color: var(--dark-accent); box-shadow: inset 0 0 0 1px var(--dark-line); }
 .night :focus-visible { outline-color: var(--dark-accent); }
+
+/* 진단 (v4): 단계별 막힌 답변 수. 가장 많이 막힌 단계는 인주색, 추천은 진한 글자색 */
+.funnel { list-style: none; padding: 0; margin: 0; }
+.funnel li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 8px 0; font-size: 15px; }
+.funnel li i { grid-column: 1 / -1; display: block; height: 6px; border-radius: 3px; background: #c9cdd2; min-width: 3px; }
+.funnel li[data-top] { font-weight: 700; }
+.funnel li[data-top] i { background: var(--brand); }
+.funnel li[data-ok] i { background: var(--ink2); }
+.funnel .bv { white-space: nowrap; }
+.queries { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.queries li { display: inline-flex; gap: 6px; align-items: baseline; background: var(--surface); border-radius: var(--r12); padding: 6px 10px; font: 600 15px/1.4 var(--sans); }
+.basis { font-size: 13px; color: var(--mute); margin: 0; }
+.line-item > div { flex: 1; min-width: 0; }
+.line-item > .chip, .line-item > .pt { flex: none; }

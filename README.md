@@ -31,5 +31,5 @@ npx wrangler dev --local --var TURNSTILE_SECRET:<Turnstile 테스트 비밀값> 
 curl -X POST localhost:8787/api/admin/rescore -H "authorization: Bearer <위 값>" -H "content-type: application/json" -d '{"categorySlug":"ai-meeting-notes"}'
 ```
 
-가상 데이터(`*.example.com`)만 쓴다. `GEO_CLAUDE_KEY`가 없으므로 측정 요청은 실패하고 과금되지 않는다.
+가상 데이터(`*.example.com`)만 쓴다. 시드는 측정 사양 v4.0 모양이다: 업종 답변 10×2(검색어·검색 결과 포함, 잘린 답변 1개), 지난주 측정, 이름 질문 결과 2곳(`samplenote`, 업종 없는 `solo`). 화면: `/c/samplenote.example.com`, `/c/solo.example.com`. 웹을 다시 빌드하면 wrangler도 다시 켜야 새 JS가 나온다. `GEO_CLAUDE_KEY`가 없으므로 측정 요청은 실패하고 과금되지 않는다.
 Turnstile 비밀값은 Cloudflare가 문서에 공개한 테스트용 값을 넣는다 (값은 Cloudflare Turnstile 문서 "Testing"에서 확인). 사이트 키가 없으면 화면에 확인 상자 대신 안내 문구가 나온다.

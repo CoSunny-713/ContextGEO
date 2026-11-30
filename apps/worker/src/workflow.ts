@@ -13,6 +13,8 @@ export class MeasureWorkflow extends WorkflowEntrypoint<Env, RunRequest> {
     const adapter: StepLike = {
       do: <T>(name: string, fn: () => Promise<T>) =>
         step.do(name, { retries: { limit: 2, delay: "10 seconds", backoff: "exponential" }, timeout: "2 minutes" }, fn as never) as Promise<T>,
+      // 주간 측정을 일주일에 나눌 때 하루씩 쉰다 (쉬는 동안은 CPU·요금 없음)
+      sleep: (name: string, ms: number) => step.sleep(name, ms),
     };
     const outcome = await runTier(
       { db: this.env.DB, llm: new AnthropicLlm(this.env.GEO_CLAUDE_KEY), budget: budgetStub(this.env.BUDGET), plan: DEFAULT_TIER_PLAN },
