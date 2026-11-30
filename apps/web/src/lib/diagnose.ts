@@ -44,22 +44,21 @@ export function topStage(d: Diagnosis): { stage: Stage; n: number } | null {
   return { stage: d.bottleneck, n: d.stages[d.bottleneck] };
 }
 
-/** 이번 주 등장 문장. 0번이면 오차 범위 위쪽만 말한다 ("최대 N%"). */
-export function weekLine(w: WeekCount): string {
-  if (w.k === 0) {
-    const hi = w.high !== undefined ? ` 실제로는 많아야 ${Math.round(w.high * 100)}% 정도로 봐요.` : "";
-    return `답변 ${w.n}개에 한 번도 안 나왔어요.${hi}`;
-  }
-  return `답변 ${w.n}개 중 ${w.k}번 나왔어요`;
-}
-
-/** 지난주 대비. 오차 범위 안이면 '비슷해요'라고 말하고 숫자 차이를 변화로 부르지 않는다 (레드팀 2-2). */
+/**
+ * 지난주 대비. 화면에 숫자 기준을 하나만 두려고(점수 창) 주별 개수는 문장에 넣지 않는다 (근거 자료에만).
+ * 오차 범위 안이면 '비슷해요'라고 말하고 숫자 차이를 변화로 부르지 않는다 (레드팀 2-2).
+ */
 export function changeLine(change: Change | null | undefined, last: WeekCount | null): string {
   if (!last) return "첫 주예요. 다음 측정부터 지난주와 비교해요.";
-  const before = `지난주는 ${last.n}개 중 ${last.k}번.`;
-  if (change === "up") return `${before} 오차 범위를 넘어 늘었어요.`;
-  if (change === "down") return `${before} 오차 범위를 넘어 줄었어요.`;
-  return `${before} 지난주와 비슷해요 (오차 범위 안).`;
+  if (change === "up") return "이번 주에 AI 답변에 나온 비율이 지난주보다 늘었어요 (오차 범위를 넘음).";
+  if (change === "down") return "이번 주에 AI 답변에 나온 비율이 지난주보다 줄었어요 (오차 범위를 넘음).";
+  return "이번 주와 지난주는 비슷해요 (차이가 오차 범위 안).";
+}
+
+/** 주별 개수: 근거 자료용 한 줄 */
+export function weekCounts(t: WeekCount | null, l: WeekCount | null): string | null {
+  if (!t) return null;
+  return `이번 주 ${t.n}개 중 ${t.k}번${l ? ` · 지난주 ${l.n}개 중 ${l.k}번` : ""}`;
 }
 
 /** 이름으로 물었을 때 (브랜드 진단) 한 줄 요약 */

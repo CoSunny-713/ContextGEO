@@ -458,7 +458,7 @@ export function createApp(deps: AppDeps) {
     const prompts = [...byPrompt.values()];
     // 등장한 답변을 먼저 보여준다
     answers = [...answers.filter((a) => a.mentioned), ...answers.filter((a) => !a.mentioned)];
-    const diagnosis = run ? await categoryDiagnosis(c.env.DB, run.id, who) : null;
+    const diagnosis = co.category_id === null ? null : await categoryDiagnosis(c.env.DB, co.category_id, who);
     const brand = await brandDiagnosis(c.env.DB, co.id, co.domain);
     const s = await c.env.DB.prepare("SELECT total, ci_low, ci_high, rank, badge, sample_size, metrics_json, spec_version, scoring_version, computed_at FROM scores WHERE company_id = ? ORDER BY id DESC LIMIT 1")
       .bind(co.id).first<{ total: number; ci_low: number; ci_high: number; rank: RankId; badge: string | null; sample_size: number; metrics_json: string; spec_version: string; scoring_version: string; computed_at: string }>();
@@ -498,7 +498,8 @@ export function createApp(deps: AppDeps) {
       ladder: { brand, usecaseEnabled: DEFAULT_TIER_PLAN.tiers.usecase.enabled },
       answers: answers.slice(0, 20),
       screening: screening ? JSON.parse(screening.results_json) : null,
-      basis: { ...BASIS_LABEL, prompts: prompts.length, answers: answers.filter((a) => a.usable).length, excluded: answers.filter((a) => !a.usable).length },
+      // 화면의 숫자 기준은 하나: 점수와 같은 창(최근 rollingRuns회). 이번 주 답변 수는 따로 내지 않는다.
+      basis: { ...BASIS_LABEL, prompts: prompts.length, runs: diagnosis?.runs ?? 0, answers: diagnosis ? diagnosis.judged + diagnosis.stages.unknown : 0, excluded: diagnosis ? diagnosis.stages.excluded : 0 },
       label: BASIS_LABEL.text,
     });
   });

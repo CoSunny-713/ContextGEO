@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, explainError, type HistoryPoint, type Report as R } from "../api";
 import { AnswerText } from "../AnswerText";
 import { Breakable, Character, initialOf } from "../components/Character";
 import { BrandSection, DiagnosisSection, SearchSection } from "../components/Diagnosis";
 import { CheckRow, Seal } from "../components/Paper";
+import { InlineVerify } from "../components/InlineVerify";
 import { ShareCard, type CardExtra } from "../components/ShareCard";
 import { CHECK_LABEL, docsItemPoints, immediateFails, immediateGain, isScored, tasks } from "../lib/advice";
-import { changeLine, weekLine } from "../lib/diagnose";
+import { changeLine, weekCounts } from "../lib/diagnose";
 import { ladderSteps } from "../lib/ladder";
 import { manageStore } from "../lib/manage";
 import { revealStore } from "../lib/reveal";
@@ -21,13 +22,23 @@ export function Report({ domain }: { domain: string }) {
   const [data, setData] = useState<R | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reveal] = useState(() => revealStore.consume(domain));
+  const [tick, setTick] = useState(0);
+  const reload = useCallback(() => setTick((t) => t + 1), []);
   useEffect(() => {
     let alive = true;
     api.report(domain).then((d) => alive && setData(d)).catch((e) => alive && setError(explainError(e)));
     return () => {
       alive = false;
     };
-  }, [domain]);
+  }, [domain, tick]);
+  // 소유 확인 직후: 이름 진단(질문 3개 + 판정)이 끝날 때까지 5초마다 다시 읽는다. 최대 3분.
+  const waitingBrand = !!data?.verified && !data.brand && !!manageStore.get(domain);
+  const [polls, setPolls] = useState(0);
+  useEffect(() => {
+    if (!waitingBrand || polls >= 36) return;
+    const id = window.setTimeout(() => { setPolls((n) => n + 1); reload(); }, 5000);
+    return () => window.clearTimeout(id);
+  }, [waitingBrand, polls, reload]);
   const who = data?.name ?? domain;
   const view = useMemo(() => (data ? viewOf(data, who) : null), [data, who]);
   const extra = useMemo<CardExtra>(() => ({
@@ -53,9 +64,11 @@ export function Report({ domain }: { domain: string }) {
     // 카테고리 측정이 아직 없는 회사: 이름 진단(브랜드 질문)과 기본기만으로 먼저 보여준다.
     return (
       <>
-        <h1 className="t1">{data.brand ? `${who}\n이름으로 물어봤어요` : `${who}\n첫 측정을 기다리고 있어요`}</h1>
+        <h1 className="t1">{data.brand ? `${who}\n이름으로 물어봤어요` : waitingBrand ? `${who}\n이름으로 묻는 중이에요` : `${who}\n첫 측정을 기다리고 있어요`}</h1>
         <p className="basis">{basisLine}</p>
         {data.brand && <BrandSection b={data.brand} name={who} />}
+        {waitingBrand && <BrandWaiting gaveUp={polls >= 36} />}
+        {!data.verified && !manageStore.get(domain) && <InlineVerify domain={domain} onVerified={reload} />}
         {immediateFails(data.screening).length > 0 && (
           <section className="stack-sm" aria-labelledby="fix-first">
             <h2 className="t2" id="fix-first">사이트에서 먼저 고칠 것</h2>
@@ -126,6 +139,8 @@ export function Report({ domain }: { domain: string }) {
       {data.diagnosis && <DiagnosisSection d={data.diagnosis} />}
       {data.diagnosis && <SearchSection d={data.diagnosis} />}
       {data.brand && <BrandSection b={data.brand} name={who} />}
+      {waitingBrand && <BrandWaiting gaveUp={polls >= 36} />}
+      {!data.verified && !owner && <InlineVerify domain={domain} onVerified={reload} />}
 
       <div className="panel">
         <div className="row">
@@ -145,18 +160,15 @@ export function Report({ domain }: { domain: string }) {
 
       <div className="btns">
         <ShareCard view={view} initial={initial} extra={extra} />
-        {!data.registered && <Link to={`/claim?domain=${encodeURIComponent(domain)}`} className="btn">등록하고 매주 직급 받기</Link>}
       </div>
 
       {data.weekly?.thisWeek && (
         <section className="stack-sm" aria-labelledby="week">
-          <h2 className="t2" id="week">이번 주</h2>
-          <p style={{ margin: 0, fontWeight: 600 }}>{weekLine(data.weekly.thisWeek)}</p>
+          <h2 className="t2" id="week">지난주와 비교</h2>
           <p className="sub" style={{ margin: 0 }}>
             {changeLine(data.weekly.change, data.weekly.lastWeek)}
             {s && s.metrics.docs.k >= s.metrics.docs.n ? " 기본기는 다 채워서 이제 매주 측정에서만 올라요." : ""}
           </p>
-          {s && s.metrics.discovery.n > data.weekly.thisWeek.n && <p className="small" style={{ margin: 0 }}>점수는 한 주 결과로 흔들리지 않게 최근 측정 답변 {s.metrics.discovery.n}개를 합쳐서 매겨요.</p>}
         </section>
       )}
 
@@ -276,6 +288,7 @@ export function Report({ domain }: { domain: string }) {
         {data.prompts && data.prompts.length > 0 && (
           <details>
             <summary>질문별 등장·추천 (이번 주)</summary>
+            {weekCounts(data.weekly?.thisWeek ?? null, data.weekly?.lastWeek ?? null) && <p className="small">주별 등장: {weekCounts(data.weekly?.thisWeek ?? null, data.weekly?.lastWeek ?? null)}. 점수와 진단은 최근 측정을 합친 답변으로 매겨요.</p>}
             <table className="ev">
               <thead><tr><th>질문</th><th className="n">등장</th><th className="n">추천</th></tr></thead>
               <tbody>
@@ -314,12 +327,25 @@ export function Report({ domain }: { domain: string }) {
   );
 }
 
-/** 화면 위쪽 기준 줄 (레드팀 2-7): 어떤 AI로, 몇 개를 물어 나온 결과인지 */
+/** 이름 진단이 도는 동안. 시간은 실측 전이라 말하지 않는다. */
+function BrandWaiting({ gaveUp }: { gaveUp: boolean }) {
+  return (
+    <section className="panel" aria-live="polite">
+      <b>{gaveUp ? "이름 진단이 아직 안 끝났어요" : "Claude에게 회사 이름으로 묻는 중이에요"}</b>
+      <p className="small" style={{ margin: 0 }}>{gaveUp ? "예산 한도에 걸렸거나 늦어지고 있어요. 잠시 뒤 새로고침해 주세요." : "질문 3개를 묻고 답을 읽는 중이에요. 끝나면 이 화면에 바로 나와요."}</p>
+    </section>
+  );
+}
+
+/**
+ * 화면 위쪽 기준 줄 (레드팀 2-7): 어떤 AI로, 몇 개를 물어 나온 결과인지.
+ * 숫자 기준은 하나: 점수와 같은 창(최근 N주). 진단·직급·문장 모두 이 답변 수를 쓴다.
+ */
 function basisText(d: R): string {
   const b = d.basis;
   const parts = ["Claude API 기준"];
   if (b?.prompts) parts.push(`질문 ${b.prompts}개`);
-  if (b?.answers) parts.push(`이번 주 답변 ${b.answers}개${b.excluded ? ` (잘린 답변 등 ${b.excluded}개 제외)` : ""}`);
+  if (b?.answers) parts.push(`${b.runs && b.runs > 1 ? `최근 ${b.runs}주 ` : ""}답변 ${b.answers}개${b.excluded ? ` (잘린 답변 등 ${b.excluded}개 제외)` : ""}`);
   parts.push("앱 답변과 다를 수 있음");
   return parts.join(" · ");
 }

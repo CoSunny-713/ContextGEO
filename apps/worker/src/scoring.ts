@@ -45,13 +45,18 @@ async function runResponses(db: D1Database, runId: number): Promise<StoredRespon
 }
 
 async function categoryResponses(db: D1Database, categoryId: number): Promise<StoredResponse[]> {
+  return (await categoryWindow(db, categoryId)).responses;
+}
+
+/** 점수와 같은 표본 창 (최근 rollingRuns회, 같은 사양). 화면의 모든 숫자가 이 창 하나를 쓴다. */
+async function categoryWindow(db: D1Database, categoryId: number): Promise<{ runs: number; responses: StoredResponse[] }> {
   const { results: runs } = await db
     .prepare("SELECT id FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' AND spec_version = ? ORDER BY id DESC LIMIT ?")
     .bind(categoryId, MEASUREMENT_SPEC.version, MEASUREMENT_SPEC.rollingRuns)
     .all<{ id: number }>();
   const out: StoredResponse[] = [];
   for (const run of runs) out.push(...(await runResponses(db, run.id)));
-  return out;
+  return { runs: runs.length, responses: out };
 }
 
 /** 별칭 일반어 검사용: 카테고리 이름, 질문 문구, 최근 답변 */
@@ -205,8 +210,11 @@ export async function weeklyMentions(db: D1Database, categoryId: number, who: Co
 }
 
 /** 이번 주 카테고리 답변으로 본 진단 ("어디서 빠졌나"). 검색 기록이 없는 옛 측정이면 judged = 0. */
-export async function categoryDiagnosis(db: D1Database, runId: number, who: CompanyIdentity) {
-  return diagnose(await runResponses(db, runId), who);
+/** 진단도 점수와 같은 창을 쓴다 (점수 기준과 진단 기준이 갈리지 않게). runs = 창에 든 측정 횟수 */
+export async function categoryDiagnosis(db: D1Database, categoryId: number, who: CompanyIdentity) {
+  const w = await categoryWindow(db, categoryId);
+  if (w.runs === 0) return null;
+  return { ...diagnose(w.responses, who), runs: w.runs };
 }
 
 /**

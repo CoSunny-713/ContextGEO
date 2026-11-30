@@ -102,6 +102,15 @@ const so = screening("solo.example.com", [
   check("sources", "fail", "인용문·외부 출처가 없음"),
   check("listed_on_cited_sites", "unknown", "아직 이 카테고리 측정 데이터가 없음"),
 ]);
-for (const s of [sn, so]) out.push(`INSERT INTO screenings (domain, passed, results_json) VALUES (${q(s.domain)}, ${s.passed}, ${q(JSON.stringify(s))});`);
+// 등록 전 도메인: 결과 화면 안 소유 확인 패널 확인용
+const fr = screening("fresh.example.com", [
+  check("robots_ai_bots", "pass", "AI 검색 봇을 막지 않음"),
+  check("indexable", "pass", "noindex/nosnippet 없음"),
+  check("text_basics", "fail", "글자로 찾지 못함: 가격, 대상"),
+  check("numbers", "fail", "구체적 수치·통계가 거의 없음"),
+  check("sources", "fail", "인용문·외부 출처가 없음"),
+  check("listed_on_cited_sites", "unknown", "아직 이 카테고리 측정 데이터가 없음"),
+]);
+for (const s of [sn, so, fr]) out.push(`INSERT INTO screenings (domain, passed, results_json) VALUES (${q(s.domain)}, ${s.passed}, ${q(JSON.stringify(s))});`);
 console.log(out.join("\n"));
 console.error(`manage token (dev only): ${MANAGE}`);

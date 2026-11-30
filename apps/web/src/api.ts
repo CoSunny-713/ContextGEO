@@ -18,6 +18,8 @@ export interface Diagnosis {
   queries: { query: string; count: number }[];
   resultHosts: { host: string; count: number; ours: boolean }[];
   bottleneck: Stage | null;
+  /** 점수와 같은 창에 든 측정 횟수 (주 단위) */
+  runs?: number;
 }
 export interface BrandDiagnosis {
   measuredAt: string;
@@ -28,7 +30,7 @@ export interface BrandDiagnosis {
   answers: { prompt: string; searched: boolean; queries: string[]; ownInResults: boolean; ownCited: boolean; truncated: boolean }[];
   claims: { correct: number; wrong: number; total: number; wrongQuotes: { field: string; quote: string }[] };
 }
-export interface Basis { engine: string; model: string; specVersion: string; text: string; prompts?: number; answers?: number; excluded?: number }
+export interface Basis { engine: string; model: string; specVersion: string; text: string; prompts?: number; runs?: number; answers?: number; excluded?: number }
 
 export interface Metric { key: string; k: number; n: number; rate: number; interval: { low: number; high: number }; points: number; maxPoints: number; pending: boolean }
 export type MetricKey = "docs" | "discovery" | "recommendation" | "accuracy" | "citation";

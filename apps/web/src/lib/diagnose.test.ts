@@ -1,18 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { BOTTLENECK, brandLine, changeLine, weekLine } from "./diagnose";
+import { BOTTLENECK, brandLine, changeLine, weekCounts } from "./diagnose";
 import type { BrandDiagnosis } from "../api";
 
 describe("diagnose", () => {
-  it("0번이면 '최대 N%'로 위쪽만 말한다", () => {
-    expect(weekLine({ date: "", k: 0, n: 20, low: 0, high: 0.161 })).toBe("답변 20개에 한 번도 안 나왔어요. 실제로는 많아야 16% 정도로 봐요.");
-    expect(weekLine({ date: "", k: 3, n: 20 })).toBe("답변 20개 중 3번 나왔어요");
-  });
-  it("지난주 대비: 오차 범위 안이면 '비슷해요'", () => {
+  it("지난주 대비 문장에는 주별 개수를 넣지 않고(숫자 기준 하나), 범위 안이면 '비슷해요'", () => {
     const last = { date: "", k: 4, n: 20 };
-    expect(changeLine("same", last)).toBe("지난주는 20개 중 4번. 지난주와 비슷해요 (오차 범위 안).");
+    expect(changeLine("same", last)).toBe("이번 주와 지난주는 비슷해요 (차이가 오차 범위 안).");
     expect(changeLine(undefined, last)).toContain("비슷해요");
-    expect(changeLine("up", last)).toContain("오차 범위를 넘어 늘었어요");
+    expect(changeLine("up", last)).toContain("늘었어요 (오차 범위를 넘음)");
     expect(changeLine("same", null)).toContain("첫 주");
+    expect(changeLine("down", last)).not.toMatch(/\d+개/);
+  });
+  it("주별 개수는 근거 자료용 한 줄로만", () => {
+    expect(weekCounts({ date: "", k: 5, n: 19 }, { date: "", k: 4, n: 20 })).toBe("이번 주 19개 중 5번 · 지난주 20개 중 4번");
+    expect(weekCounts(null, null)).toBeNull();
   });
   it("검색·인용·경쟁 단계마다 할 일이 있다 (추천됨 제외)", () => {
     for (const st of ["no_search", "not_found", "found_not_cited", "mentioned_not_recommended"] as const) expect(BOTTLENECK[st]?.todo.length).toBeGreaterThan(0);

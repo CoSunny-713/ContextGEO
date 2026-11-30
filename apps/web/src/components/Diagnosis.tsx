@@ -11,7 +11,7 @@ export function DiagnosisSection({ d }: { d: D }) {
       <div className="stack-sm">
         <h2 className="t2" id="diag">어디서 막혔나</h2>
         <p className="sub" style={{ margin: 0 }}>
-          Claude 답변 {d.judged}개를 하나씩 따라가 봤어요{excluded > 0 ? ` (잘리거나 검색 오류인 ${excluded}개는 뺐어요)` : ""}.
+          {d.runs && d.runs > 1 ? `최근 ${d.runs}주 ` : ""}Claude 답변 {d.judged}개를 하나씩 따라가 봤어요{excluded > 0 ? ` (잘리거나 검색 오류인 ${excluded}개는 뺐어요)` : ""}.
         </p>
       </div>
       {fix && top && (
