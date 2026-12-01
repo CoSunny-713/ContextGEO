@@ -18,7 +18,8 @@ export function Verify() {
     try {
       const r = await api.verifyEmail(token.current);
       manageStore.set(r.domain, r.manageToken);
-      navigate(`/manage?domain=${encodeURIComponent(r.domain)}`);
+      // 결과 화면으로 돌아가 이름 진단이 도는 걸 바로 보게 한다
+      navigate(`/c/${encodeURIComponent(r.domain)}`);
     } catch (e) {
       setError(explainError(e));
     } finally {

@@ -19,9 +19,11 @@ describe("view", () => {
     expect(copula("대리")).toBe("대리예요");
   });
   it("0번 나온 회사: '샘플노트는 인턴이에요' + 아직 모르는 회사", () => {
-    const v = viewOf(rep(0, 8.9, "intern"), "샘플노트")!;
+    const r0 = rep(0, 8.9, "intern");
+    r0.score!.metrics.discovery.interval = { low: 0, high: 0.161 };
+    const v = viewOf(r0, "샘플노트")!;
     expect(v.title).toBe("샘플노트는\n인턴이에요");
-    expect(v.line).toBe("Claude 답변 20개에 한 번도 안 나왔어요. AI가 아직 모르는 회사예요.");
+    expect(v.line).toBe("최근 Claude 답변 20개에 한 번도 안 나왔어요. 실제로 나오는 비율은 많아야 16% 정도예요.");
     expect(v.next).toEqual({ name: "사원", points: 11.1 });
   });
   it("재방문: 한 칸 오름 + 지난주 대비 점수", () => {
@@ -44,6 +46,6 @@ describe("view", () => {
     const r: Report = { domain: "newco.kr", registered: false, screening: null, provisional: { total: 8.9, rank: "intern", rankName: "인턴", docsPassed: 4 }, aiSearch: { checked: 20, mentioned: 0 } };
     const v = viewOf(r, "newco.kr")!;
     expect(v.title).toBe("newco.kr\n지금은 인턴이에요");
-    expect(v.line).toContain("최근 AI 답변 20개에서 이 도메인은 한 번도 안 보였어요");
+    expect(v.line).toContain("최근 Claude 답변 20개에서 이 도메인은 한 번도 안 보였어요");
   });
 });

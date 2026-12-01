@@ -283,7 +283,11 @@ describe("리포트·카테고리", () => {
     await db.prepare("INSERT INTO responses (id, run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd) VALUES (1, 1, 1, 1, 'q', 'm', 'end_turn', '없음', '[]', '{}', 0), (2, 2, 1, 1, 'q', 'm', 'end_turn', '뉴코 추천', '[]', '{}', 0), (3, 2, 1, 2, 'q', 'm', 'end_turn', '뉴코', '[]', '{}', 0)").run();
     const rep = (await (await t.call("GET", "/api/companies/newco.kr/report")).json()) as {
       history: Array<{ date: string; total: number }>; weekAgo: { total: number } | null; weekly: { thisWeek: { k: number; n: number }; lastWeek: { k: number; n: number } };
+      basis: { runs: number; answers: number }; diagnosis: { judged: number; stages: { unknown: number } };
     };
+    // 화면의 숫자 기준은 하나: 진단·기준 줄 모두 점수와 같은 창(두 번의 측정, 답변 3개)
+    expect(rep.basis).toMatchObject({ runs: 2, answers: 3 });
+    expect(rep.diagnosis.judged + rep.diagnosis.stages.unknown).toBe(3);
     expect(rep.history.map((h) => h.total)).toEqual([6.7, 13]);
     expect(rep.weekAgo?.total).toBe(6.7);
     expect(rep.weekly.thisWeek).toMatchObject({ k: 2, n: 2 });

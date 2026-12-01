@@ -59,14 +59,16 @@ export function viewOf(r: Report, who: string): View | null {
     rank = s.rank as RankKey;
     total = s.total;
     const { k, n } = s.metrics.discovery;
-    line = k === 0 ? `Claude 답변 ${n}개에 한 번도 안 나왔어요. AI가 아직 모르는 회사예요.` : `최근 Claude 답변 ${n}개 중 ${k}번 나왔어요.`;
+    const hi = Math.round(s.metrics.discovery.interval.high * 100);
+    // 0번이면 범위 위쪽만 말한다 ("많아야 N%")
+    line = k === 0 ? `최근 Claude 답변 ${n}개에 한 번도 안 나왔어요. 실제로 나오는 비율은 많아야 ${hi}% 정도예요.` : `최근 Claude 답변 ${n}개 중 ${k}번 나왔어요.`;
   } else if (r.provisional) {
     rank = r.provisional.rank as RankKey;
     total = r.provisional.total;
     const a = r.aiSearch;
     line = !a || a.checked === 0
       ? `기본기 ${r.provisional.docsPassed}/4만으로 매긴 직급이에요. 등록하면 매주 Claude 답변 20개에서 찾아요.`
-      : `최근 AI 답변 ${a.checked}개에서 이 도메인은 ${a.mentioned === 0 ? "한 번도 안 보였어요" : `${a.mentioned}번 보였어요`}. 회사 이름으로 찾으려면 등록해 주세요.`;
+      : `최근 Claude 답변 ${a.checked}개에서 이 도메인은 ${a.mentioned === 0 ? "한 번도 안 보였어요" : `${a.mentioned}번 보였어요`}. 사이트 주인이면 아래에서 이름으로도 물어볼 수 있어요.`;
   } else return null;
   const rankName = RANK_ORDER.find((x) => x.id === rank)?.name ?? "인턴";
   const title = isHangulEnd(who) ? `${josa(who, "은/는")}\n${copula(rankName)}` : `${who}\n지금은 ${copula(rankName)}`;
