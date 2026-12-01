@@ -5,8 +5,10 @@ import { Breakable, Character, initialOf } from "../components/Character";
 import { BrandSection, DiagnosisSection, SearchSection } from "../components/Diagnosis";
 import { CheckRow, Seal } from "../components/Paper";
 import { InlineVerify } from "../components/InlineVerify";
+import { Prescriptions } from "../components/Prescriptions";
 import { ShareCard, type CardExtra } from "../components/ShareCard";
-import { CHECK_LABEL, docsItemPoints, immediateFails, immediateGain, isScored, tasks } from "../lib/advice";
+import { prescribe } from "../lib/prescribe";
+import { docsItemPoints, isScored } from "../lib/advice";
 import { changeLine, weekCounts } from "../lib/diagnose";
 import { ladderSteps } from "../lib/ladder";
 import { manageStore } from "../lib/manage";
@@ -69,18 +71,7 @@ export function Report({ domain }: { domain: string }) {
         {data.brand && <BrandSection b={data.brand} name={who} />}
         {waitingBrand && <BrandWaiting gaveUp={polls >= 36} />}
         {!data.verified && !manageStore.get(domain) && <InlineVerify domain={domain} onVerified={reload} />}
-        {immediateFails(data.screening).length > 0 && (
-          <section className="stack-sm" aria-labelledby="fix-first">
-            <h2 className="t2" id="fix-first">사이트에서 먼저 고칠 것</h2>
-            <div className="line-list">
-              {immediateFails(data.screening).map((c) => (
-                <div className="line-item" key={c.id}>
-                  <div><div className="ti">{CHECK_LABEL[c.id].fail}</div><div className="de">{c.detail} · 할 일: {CHECK_LABEL[c.id].fix[0]}</div></div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
+        <Prescriptions rx={prescribe(data)} domain={domain} ownerToken={manageStore.get(domain)} onRechecked={reload} />
         <p className="sub">{data.category ? "업종 공통 질문은 매주 월요일부터 일주일에 나눠 묻고, 끝나면 직급을 매겨요." : "업종을 고르면 업종 공통 질문으로 AI가 우리를 추천하는지도 매주 재요."}</p>
       </>
     );
@@ -90,11 +81,6 @@ export function Report({ domain }: { domain: string }) {
   const ins = data.insights ?? null;
   const per = docsItemPoints();
   const owner = manageStore.get(domain);
-  const todo = tasks(s, data.screening, ins);
-  const nowTasks = todo.filter((t) => t.when === "즉시 반영");
-  const laterTasks = todo.filter((t) => t.when !== "즉시 반영");
-  const fails = immediateFails(data.screening);
-  const gain = immediateGain(data.screening);
   const scoredCount = (data.screening?.checks ?? []).filter((c) => isScored(c.id)).length;
   const { steps, focus } = ladderSteps(data);
   const returning = !reveal && data.registered && !!s;
@@ -102,7 +88,6 @@ export function Report({ domain }: { domain: string }) {
   const ourReco = latestRuns.filter((r) => r.recommended).length;
   const history = data.history ?? [];
   const initial = initialOf(who);
-  const fixHref = owner ? `/manage?domain=${encodeURIComponent(domain)}` : `/claim?domain=${encodeURIComponent(domain)}`;
 
   return (
     <>
@@ -140,6 +125,7 @@ export function Report({ domain }: { domain: string }) {
       {data.diagnosis && <SearchSection d={data.diagnosis} />}
       {data.brand && <BrandSection b={data.brand} name={who} />}
       {waitingBrand && <BrandWaiting gaveUp={polls >= 36} />}
+      <Prescriptions rx={prescribe(data)} domain={domain} ownerToken={owner} onRechecked={reload} />
       {!data.verified && !owner && <InlineVerify domain={domain} onVerified={reload} />}
 
       <div className="panel">
@@ -174,50 +160,10 @@ export function Report({ domain }: { domain: string }) {
 
       {history.length > 1 && <History points={history} />}
 
-      {(fails.length > 0 || !data.screening) && (
-        <section className="stack-sm" aria-labelledby="today">
-          <div className="row">
-            <h2 className="t2" id="today">오늘 올릴 수 있는 점수</h2>
-            {gain > 0 && <b className="brand" style={{ fontSize: 17 }}>+{gain.toFixed(1)}</b>}
-          </div>
-          <p className="sub" style={{ margin: 0 }}>{fails.length > 0 ? `사이트 ${fails.length}군데만 고치면 바로 올라요.` : "기본기 점검 기록이 없어요. 첫 화면에서 받아 주세요."}</p>
-          <div className="line-list">
-            {fails.map((c) => (
-              <div className="line-item" key={c.id}>
-                <div>
-                  <div className="ti">{CHECK_LABEL[c.id].fail}</div>
-                  <div className="de">{c.detail} · 할 일: {CHECK_LABEL[c.id].fix[0]}</div>
-                </div>
-                <span className="pt">+{per.toFixed(1)}</span>
-              </div>
-            ))}
-          </div>
-          {fails.length > 0 && <Link to={fixHref} className="btn" >{data.registered ? "고쳤어요, 다시 봐주세요" : "등록하고 고친 뒤 다시 보기"}</Link>}
-          {nowTasks.some((t) => t.basis) && <p className="small" style={{ margin: 0 }}>근거: {[...new Set(nowTasks.map((t) => t.basis?.label).filter(Boolean))].join(" / ")}</p>}
-        </section>
-      )}
+      {!data.screening && <p className="alert" style={{ margin: 0 }}>사이트 점검 기록이 없어요. <Link to="/">첫 화면에서 받아 주세요</Link>.</p>}
 
-      <section className="stack" aria-labelledby="monday">
-        <div className="stack-sm">
-          <h2 className="t2" id="monday">다음 측정에서 오르는 점수</h2>
-          <p className="sub" style={{ margin: 0 }}>AI 답변에 이름이 나오기 시작하면 올라요. 매주 일주일에 나눠 다시 물어요.</p>
-        </div>
-        {laterTasks.map((t) => (
-          <div className="act" key={t.title}>
-            <h3><span>{t.title}</span><span>{t.when}</span></h3>
-            <dl>
-              <dt>근거</dt><dd>{t.evidence}</dd>
-              <dt>할 일</dt><dd><ul className="tight">{t.todo.map((x) => <li key={x}>{x}</li>)}</ul></dd>
-              <dt>확인</dt><dd>{t.verify}</dd>
-              {t.basis && (
-                <>
-                  <dt>왜</dt>
-                  <dd><span className="grade" title="A 대규모 데이터·규칙 / B 업체 사례 / C 추론">근거 {t.basis.strength}</span>{t.basis.url ? <a href={t.basis.url} target="_blank" rel="noopener noreferrer nofollow">{t.basis.label}</a> : t.basis.label}</dd>
-                </>
-              )}
-            </dl>
-          </div>
-        ))}
+      <section className="stack" aria-labelledby="who-appeared">
+        <h2 className="t2" id="who-appeared">이 질문들에서 누가 나왔나</h2>
         {ins && s && (
           <div className="stack-sm">
             <b>AI가 이 질문들에 추천한 곳</b>
@@ -288,7 +234,7 @@ export function Report({ domain }: { domain: string }) {
         {data.prompts && data.prompts.length > 0 && (
           <details>
             <summary>질문별 등장·추천 (이번 주)</summary>
-            {weekCounts(data.weekly?.thisWeek ?? null, data.weekly?.lastWeek ?? null) && <p className="small">주별 등장: {weekCounts(data.weekly?.thisWeek ?? null, data.weekly?.lastWeek ?? null)}. 점수와 진단은 최근 측정을 합친 답변으로 매겨요.</p>}
+            {weekCounts(data.weekly?.thisWeek ?? null, data.weekly?.lastWeek ?? null) && <p className="small">주별 등장: {weekCounts(data.weekly?.thisWeek ?? null, data.weekly?.lastWeek ?? null)}. 진단은 이번 주, 점수는 최근 측정을 합친 답변으로 매겨요.</p>}
             <table className="ev">
               <thead><tr><th>질문</th><th className="n">등장</th><th className="n">추천</th></tr></thead>
               <tbody>
@@ -337,15 +283,14 @@ function BrandWaiting({ gaveUp }: { gaveUp: boolean }) {
   );
 }
 
-/**
- * 화면 위쪽 기준 줄 (레드팀 2-7): 어떤 AI로, 몇 개를 물어 나온 결과인지.
- * 숫자 기준은 하나: 점수와 같은 창(최근 N주). 진단·직급·문장 모두 이 답변 수를 쓴다.
- */
+/** 화면 위쪽 기준 줄 (레드팀 2-7): 어떤 AI로, 몇 개를 물어 나온 결과인지. */
 function basisText(d: R): string {
   const b = d.basis;
   const parts = ["Claude API 기준"];
   if (b?.prompts) parts.push(`질문 ${b.prompts}개`);
-  if (b?.answers) parts.push(`${b.runs && b.runs > 1 ? `최근 ${b.runs}주 ` : ""}답변 ${b.answers}개${b.excluded ? ` (잘린 답변 등 ${b.excluded}개 제외)` : ""}`);
+  // 기준 두 개를 이름 붙여 나눈다: 진단 = 이번 주, 점수 = 최근 측정 합산 (11-30 사용자: 고친 효과가 진단에 바로 보이게)
+  if (b?.answers) parts.push(`진단: 이번 주 답변 ${b.answers}개${b.excluded ? ` (잘린 답변 등 ${b.excluded}개 제외)` : ""}`);
+  if (b?.scoreAnswers && b.scoreRuns && b.scoreRuns > 1) parts.push(`점수: 최근 ${b.scoreRuns}주 답변 ${b.scoreAnswers}개`);
   parts.push("앱 답변과 다를 수 있음");
   return parts.join(" · ");
 }

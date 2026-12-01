@@ -11,14 +11,13 @@ export function DiagnosisSection({ d }: { d: D }) {
       <div className="stack-sm">
         <h2 className="t2" id="diag">어디서 막혔나</h2>
         <p className="sub" style={{ margin: 0 }}>
-          {d.runs && d.runs > 1 ? `최근 ${d.runs}주 ` : ""}Claude 답변 {d.judged}개를 하나씩 따라가 봤어요{excluded > 0 ? ` (잘리거나 검색 오류인 ${excluded}개는 뺐어요)` : ""}.
+          이번 주 Claude 답변 {d.judged}개를 하나씩 따라가 봤어요{excluded > 0 ? ` (잘리거나 검색 오류인 ${excluded}개는 뺐어요)` : ""}.
         </p>
       </div>
       {fix && top && (
         <div className="act">
           <h3><span>{fix.title}</span><span>답변 {top.n}개</span></h3>
-          <p className="small" style={{ margin: "0 0 8px" }}>{fix.why}</p>
-          <ul className="tight">{fix.todo.map((x) => <li key={x}>{x}</li>)}</ul>
+          <p className="small" style={{ margin: 0 }}>{fix.why} 고칠 곳은 아래 ‘어디를 고치면 되나’에 내 사이트 기준으로 적었어요.</p>
         </div>
       )}
       <ol className="funnel">

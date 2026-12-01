@@ -6,7 +6,7 @@ import { seedCategory } from "./seed";
 
 const INDEX = "<!doctype html><html><head><title>Context GEO</title></head><body><div id=root></div></body></html>";
 let d1: D1Database;
-const app = createApp({ mail: { sendMagicLink: async () => {} }, fetcher: fetch, startMeasurement: async () => "x", budgetStatus: async () => ({}) });
+const app = createApp({ mail: { sendMagicLink: async () => {}, sendWeeklyResult: async () => {} }, fetcher: fetch, startMeasurement: async () => "x", budgetStatus: async () => ({}) });
 const env = () => ({ DB: d1, HASH_SALT: "x", ASSETS: { fetch: async () => new Response(INDEX) } }) as never;
 const get = (path: string) => app.request(`https://contextgeo.app${path}`, {}, env());
 

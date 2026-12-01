@@ -5,6 +5,8 @@ import { budgetStub } from "./budget-do";
 import { runTier, type RunRequest, type StepLike } from "./engine";
 import type { Env } from "./env";
 import { AnthropicLlm } from "./llm";
+import { unconfiguredMail } from "./mail";
+import { notifyWeeklyResults } from "./notify";
 
 /** 측정 Workflow: API 호출 1개 = step 1개 (무료 플랜 스텝당 CPU 10ms, 인스턴스당 1,024스텝). */
 export class MeasureWorkflow extends WorkflowEntrypoint<Env, RunRequest> {
@@ -21,6 +23,11 @@ export class MeasureWorkflow extends WorkflowEntrypoint<Env, RunRequest> {
       adapter,
       event.payload,
     );
+    // 주간 업종 측정이 끝났으면 결과 메일 (발송 서비스 설정 전엔 조용히 실패, 측정 결과엔 영향 없음)
+    if (event.payload.tier === "category" && event.payload.trigger === "weekly" && event.payload.categoryId !== null) {
+      const categoryId = event.payload.categoryId;
+      await step.do("notify-weekly", async () => notifyWeeklyResults(this.env.DB, unconfiguredMail, categoryId, this.env.PUBLIC_ORIGIN));
+    }
     return outcome;
   }
 }

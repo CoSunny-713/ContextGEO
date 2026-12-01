@@ -26,6 +26,7 @@ export function InlineVerify({ domain, onVerified }: { domain: string; onVerifie
   const [email, setEmail] = useState("");
   const [useMail, setUseMail] = useState(true);
   const [consent, setConsent] = useState(false);
+  const [weekly, setWeekly] = useState(false); // 선택 동의는 미리 체크하지 않는다
   const [token, setToken] = useState("");
   const [resetKey, setResetKey] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -48,7 +49,7 @@ export function InlineVerify({ domain, onVerified }: { domain: string; onVerifie
     setError(null);
     try {
       if (useMail) {
-        await api.registerByEmail({ domain, name, email, consentRequired: true, consentMarketing: false, turnstileToken: token });
+        await api.registerByEmail({ domain, name, email, consentRequired: true, consentMarketing: weekly, turnstileToken: token });
         setStep("mail");
       } else {
         setChallenge(await api.siteStart({ domain, name, consentRequired: true, turnstileToken: token }));
@@ -110,13 +111,14 @@ export function InlineVerify({ domain, onVerified }: { domain: string; onVerifie
             </>
           )}
           <label className="chk"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> <span>[필수] {useMail ? "이메일 등 " : ""}개인정보 수집·이용 동의 <Link to="/privacy">보기</Link></span></label>
+          {useMail && <label className="chk"><input type="checkbox" checked={weekly} onChange={(e) => setWeekly(e.target.checked)} /> <span>[선택] 매주 측정 결과를 이 메일로 받기 (언제든 끄기 가능)</span></label>}
           <Turnstile onToken={onToken} resetKey={resetKey} />
           <button className="btn" disabled={busy}>{busy ? "처리 중…" : useMail ? "확인 링크 받기" : "태그 받기"}</button>
         </form>
       )}
 
       {step === "mail" && (
-        <p style={{ margin: 0 }}>{email}로 링크를 보냈어요. 메일에서 링크를 열면 이 화면으로 돌아와 이름 진단이 시작돼요. 링크는 30분 동안 쓸 수 있어요.</p>
+        <p style={{ margin: 0 }}>{email}로 링크를 보냈어요. 메일에서 링크를 열면 이 화면으로 돌아와 이름 진단이 시작돼요. 링크는 30분 동안 쓸 수 있어요. 따로 비밀번호는 없어요. 나중에 다시 들어올 때도 같은 방법으로 메일 링크를 받으면 돼요.</p>
       )}
 
       {step === "site" && challenge && (
