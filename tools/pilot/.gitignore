@@ -1,0 +1,5 @@
+node_modules/
+results_*.jsonl
+smoke_*.jsonl
+report_*.md
+baseline_*.json

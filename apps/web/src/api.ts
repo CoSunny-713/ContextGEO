@@ -59,6 +59,14 @@ export interface Insights {
   quote: { prompt: string; sentence: string } | null;
 }
 export interface Answer { prompt: string; repetition: number; text: string; citations: { url: string; title?: string }[]; mentioned: boolean; recommended: boolean; usable?: boolean; queries?: string[] }
+export type SourceKind = "competitor" | "directory" | "community" | "blog" | "comparison" | "article";
+export type GapStatus = "gap" | "in" | "none" | "unread";
+export interface GapEntry { url: string; title: string | null; host: string; retrieved: number; cited: number; prompts: number; kind: SourceKind; owner: string | null; status: GapStatus; brands: string[]; reason: string | null; howTo: string }
+export interface SourceGap { runId: number; answers: number; competitors: string[]; entries: GapEntry[]; own: { url: string; retrieved: number; cited: number }[]; checked: number; checkedAt: string | null }
+export interface CompetitorRate { name: string; ours: boolean; k: number; n: number; range: { low: number; high: number }; share: number; recommended: { k: number; n: number } | null }
+export type RxStatus = "todo" | "doing" | "done";
+export type ChangeKind = "page" | "price" | "comparison" | "outreach" | "listing" | "robots" | "other";
+export interface ChangeEntry { id?: number; changedOn: string; kind: ChangeKind; note?: string; url?: string | null }
 export interface Report {
   domain: string;
   registered: boolean;
@@ -81,6 +89,10 @@ export interface Report {
   weekAgo?: HistoryPoint | null;
   scoreChange?: Change | null;
   weekly?: { thisWeek: WeekCount | null; lastWeek: WeekCount | null; change?: Change | null } | null;
+  competitors?: CompetitorRate[] | null;
+  sourceGap?: SourceGap | null;
+  changes?: ChangeEntry[];
+  prescriptionStatus?: { key: string; status: RxStatus; updatedAt: string }[];
   basis?: Basis;
   label?: string;
 }
@@ -121,6 +133,10 @@ export const api = {
   identity: (t: string, b: { name: string; aliases: string[] }) => call<{ ok: boolean }>("POST", "/api/manage/identity", b, t),
   recheckDocs: (t: string) => call<{ screening: Screening; total: number | null }>("POST", "/api/manage/recheck-docs", undefined, t),
   askAccuracy: (t: string) => call<{ queued: boolean }>("POST", "/api/manage/accuracy", undefined, t),
+  changes: (t: string) => call<{ changes: ChangeEntry[] }>("GET", "/api/manage/changes", undefined, t),
+  addChange: (t: string, c: { changedOn: string; kind: ChangeKind; note: string; url?: string | null }) => call<{ ok: boolean; id: number }>("POST", "/api/manage/changes", c, t),
+  deleteChange: (t: string, id: number) => call<{ ok: boolean }>("POST", "/api/manage/changes/delete", { id }, t),
+  setRxStatus: (t: string, key: string, status: RxStatus) => call<{ ok: boolean }>("POST", "/api/manage/prescriptions", { key, status }, t),
   deleteAll: (t: string) => call<{ deleted: boolean }>("POST", "/api/manage/delete", undefined, t),
 };
 
@@ -146,6 +162,8 @@ export function explainError(e: unknown): string {
     unauthorized: "관리 권한이 없습니다. 소유 확인을 다시 해 주세요.",
     not_found: "아직 평가 기록이 없습니다.",
     generic_name: "카테고리 이름이나 질문에 흔히 나오는 말이라 회사 이름으로 쓸 수 없어요. 고유한 이름을 넣어 주세요.",
+    invalid_date: "날짜를 확인해 주세요. 오늘 이후 날짜는 넣을 수 없어요.",
+    too_many: "기록이 너무 많아요. 오래된 기록을 지운 뒤 다시 해 주세요.",
     generic_alias: "흔히 쓰는 말이 별칭에 있어요. 다른 회사 답변까지 우리로 잡히게 되니 빼 주세요.",
   };
   return m[e.code] ?? "처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
