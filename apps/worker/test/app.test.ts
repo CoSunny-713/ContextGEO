@@ -239,6 +239,7 @@ describe("리포트·카테고리", () => {
     expect(rep.answers.length).toBeLessThanOrEqual(20);
   });
   it("실측 근거: 우리 대신 추천된 이름·인용 사이트·실제 문장, 사다리 상태", async () => {
+    await t.d1.prepare("UPDATE companies SET verified_at = datetime('now') WHERE id = 2").run(); // 이름으로 찾는 건 확인된 회사만 (리뷰 H2)
     const db = t.d1;
     await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v3.0', 'm', 'done', datetime('now'))").run();
     const rows = [
@@ -271,6 +272,7 @@ describe("리포트·카테고리", () => {
     expect(rep.provisional.docsPassed).toBe(r.provisional.docsPassed);
   });
   it("점수 기록·지난주 대비: 날짜별 마지막 값, 7일 전 점수, 이번 주/지난주 등장 수", async () => {
+    await t.d1.prepare("UPDATE companies SET verified_at = datetime('now') WHERE id = 2").run(); // 이름으로 찾는 건 확인된 회사만 (리뷰 H2)
     const db = t.d1;
     const ins = (date: string, total: number, k: number) => db.prepare("INSERT INTO scores (company_id, total, ci_low, ci_high, rank, badge, sample_size, metrics_json, spec_version, computed_at) VALUES (2, ?, 0, 0, 'intern', NULL, 20, ?, 'v3.0', ?)")
       .bind(total, JSON.stringify({ discovery: { k, n: 20 }, docs: { k: 4 }, accuracy: { pending: true } }), date).run();
@@ -326,11 +328,11 @@ describe("v4 레드팀 수정·진단", () => {
 
   it("소유 확인 전 별칭은 채점에 안 쓰이고, 확인 후 이름·별칭을 다시 정할 수 있다 (2-4)", async () => {
     const db = t.d1;
-    // 회사 2(뉴코)에 별칭 'NewCo'. 답변 4개 중 1개에만 'NewCo'가 나온다
-    await db.prepare("UPDATE companies SET aliases_json = '[\"NewCo\"]' WHERE id = 2").run();
+    // 회사 2(뉴코, newco.kr)에 별칭 'NC랩'. 답변 4개 중 1개에만 'NC랩'이 나온다 (도메인 앞부분 newco와는 겹치지 않게)
+    await db.prepare("UPDATE companies SET aliases_json = '[\"NC랩\"]' WHERE id = 2").run();
     await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.0', 'm', 'done', datetime('now'))").run();
     for (let i = 1; i <= 4; i++) {
-      await db.prepare("INSERT INTO responses (run_id, prompt_id, repetition, prompt_text, model, text, citations_json, usage_json, cost_micro_usd) VALUES (1, ?, 1, 'q', 'm', ?, '[]', '{}', 0)").bind(i, i === 1 ? "NewCo 추천" : "다글로 추천").run();
+      await db.prepare("INSERT INTO responses (run_id, prompt_id, repetition, prompt_text, model, text, citations_json, usage_json, cost_micro_usd) VALUES (1, ?, 1, 'q', 'm', ?, '[]', '{}', 0)").bind(i, i === 1 ? "NC랩 추천" : "다글로 추천").run();
     }
     const { rescoreCompany } = await import("../src/scoring");
     expect((await rescoreCompany(db, 2))!.metrics.discovery.k).toBe(0);
@@ -416,5 +418,74 @@ describe("첫 방문에서 고치고 바로 오르기 (11-30)", () => {
     await t.call("POST", "/api/verify", { token: t.sent.at(-1)!.link.split("#")[1]! });
     const co = await t.d1.prepare("SELECT name FROM companies WHERE domain = 'newco.kr'").first<{ name: string }>();
     expect(co!.name).toBe("뉴코");
+  });
+});
+
+describe("출시 전 리뷰 수정 (11-30)", () => {
+  async function siteVerify(domain: string, name: string, categorySlug?: string) {
+    const s = (await (await t.call("POST", "/api/companies/site-verification", { domain, name, categorySlug, consentRequired: true, turnstileToken: t.token() })).json()) as { token: string; meta: string };
+    t.setSite(`<html><head>${s.meta}</head><body>${SITE_HTML}</body></html>`);
+    const v = await t.call("POST", "/api/companies/site-verification/check", { domain, token: s.token });
+    return v;
+  }
+  const company = (domain: string) =>
+    t.d1.prepare("SELECT name, category_id, consent_marketing, verified_at FROM companies WHERE domain = ?").bind(domain).first<{ name: string; category_id: number | null; consent_marketing: number; verified_at: string | null }>();
+
+  it("H1: 먼저 등록만 해 둔 사람의 업종·메일 동의는 진짜 주인 확인(사이트) 뒤에 남지 않는다", async () => {
+    // 남이 메일 등록만 시작 (메일은 못 받음): 업종 + 결과 메일 동의
+    await t.call("POST", "/api/companies", { domain: "victim.kr", name: "클로바노트", categorySlug: "ai-meeting-notes", email: "a@victim.kr", consentRequired: true, consentMarketing: true, turnstileToken: t.token() });
+    expect(await company("victim.kr")).toMatchObject({ category_id: 1, consent_marketing: 1, verified_at: null });
+    // 진짜 주인은 업종 없이 사이트로 확인
+    expect((await siteVerify("victim.kr", "빅팀")).status).toBe(200);
+    expect(await company("victim.kr")).toMatchObject({ name: "빅팀", category_id: null, consent_marketing: 0 });
+    expect(t.started.at(-1)).toMatchObject({ tier: "brand", categoryId: null });
+  });
+
+  it("H1: 메일 링크로 확인하면 확인한 사람이 고른 업종·동의가 남는다", async () => {
+    await t.call("POST", "/api/companies/site-verification", { domain: "victim.kr", name: "클로바노트", categorySlug: "ai-meeting-notes", consentRequired: true, turnstileToken: t.token() });
+    await t.call("POST", "/api/companies", { domain: "victim.kr", name: "빅팀", email: "ceo@victim.kr", consentRequired: true, consentMarketing: true, turnstileToken: t.token() });
+    const v = await t.call("POST", "/api/verify", { token: t.sent.at(-1)!.link.split("#")[1]! });
+    expect(v.status).toBe(200);
+    expect(await company("victim.kr")).toMatchObject({ name: "빅팀", category_id: null, consent_marketing: 1 });
+  });
+
+  it("H2: 확인 안 된 회사는 등록자가 넣은 이름으로 채점되지 않는다 (도메인으로만 찾음)", async () => {
+    await t.d1.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.0', 'm', 'done', datetime('now'))").run();
+    for (let i = 1; i <= 4; i++) {
+      await t.d1.prepare("INSERT INTO responses (run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd) VALUES (1, ?, 1, 'q', 'm', 'end_turn', '클로바노트를 추천합니다', '[]', '{}', 0)").bind(i).run();
+    }
+    await t.call("POST", "/api/companies/site-verification", { domain: "victim2.kr", name: "클로바노트", categorySlug: "ai-meeting-notes", consentRequired: true, turnstileToken: t.token() });
+    const co = await t.d1.prepare("SELECT id FROM companies WHERE domain = 'victim2.kr'").first<{ id: number }>();
+    const { rescoreCompany } = await import("../src/scoring");
+    const s = await rescoreCompany(t.d1, co!.id);
+    expect(s!.metrics.discovery.k).toBe(0);
+    expect(s!.rank).toBe("intern");
+  });
+
+  it("H3: 이름 질문 시작은 사이트당 주 3회. 지우고 다시 등록해도, 서브도메인을 써도 다시 열리지 않는다", async () => {
+    const manageOf = async (r: Response) => ((await r.json()) as { manageToken: string; diagnosisStarted: boolean });
+    const brandRuns = () => t.started.filter((s) => s.tier === "brand").length;
+    // 1회: 첫 확인, 2회: 정답 첫 저장
+    const a = await manageOf(await siteVerify("loop.kr", "루프"));
+    expect(a.diagnosisStarted).toBe(true);
+    const auth = { authorization: `Bearer ${a.manageToken}` };
+    expect(await (await t.call("POST", "/api/manage/facts", { price: "무료" }, auth)).json()).toMatchObject({ measurementStarted: true });
+    expect((await t.call("POST", "/api/manage/delete", {}, auth)).status).toBe(200);
+    // 3회: 다시 등록 → 확인
+    const b = await manageOf(await siteVerify("loop.kr", "루프"));
+    expect(b.diagnosisStarted).toBe(true);
+    expect(brandRuns()).toBe(3);
+    // 4회째부터 막힘: 정답 저장, 서브도메인 확인 모두
+    expect(await (await t.call("POST", "/api/manage/facts", { price: "무료" }, { authorization: `Bearer ${b.manageToken}` })).json()).toMatchObject({ measurementStarted: false });
+    const c = await manageOf(await siteVerify("x.loop.kr", "루프"));
+    expect(c.diagnosisStarted).toBe(false);
+    expect(brandRuns()).toBe(3);
+  });
+
+  it("N2: 사람 확인을 못 넘은 요청은 '다시 확인' 도메인 한도를 쓰지 않는다", async () => {
+    for (let i = 0; i < 3; i++) {
+      expect((await t.call("POST", "/api/screen", { domain: "newco.kr", turnstileToken: "bad-token-xxxxxxxx", fresh: true })).status).toBe(403);
+    }
+    expect((await t.call("POST", "/api/screen", { domain: "newco.kr", turnstileToken: t.token(), fresh: true })).status).toBe(200);
   });
 });

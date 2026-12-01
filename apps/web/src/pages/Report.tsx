@@ -70,7 +70,7 @@ export function Report({ domain }: { domain: string }) {
         <p className="basis">{basisLine}</p>
         {data.brand && <BrandSection b={data.brand} name={who} />}
         {waitingBrand && <BrandWaiting gaveUp={polls >= 36} />}
-        {!data.verified && !manageStore.get(domain) && <InlineVerify domain={domain} onVerified={reload} />}
+        {!data.verified && !manageStore.get(domain) && <InlineVerify domain={domain} category={data.category?.slug ?? null} onVerified={reload} />}
         <Prescriptions rx={prescribe(data)} domain={domain} ownerToken={manageStore.get(domain)} onRechecked={reload} />
         <p className="sub">{data.category ? "업종 공통 질문은 매주 월요일부터 일주일에 나눠 묻고, 끝나면 직급을 매겨요." : "업종을 고르면 업종 공통 질문으로 AI가 우리를 추천하는지도 매주 재요."}</p>
       </>
@@ -126,7 +126,7 @@ export function Report({ domain }: { domain: string }) {
       {data.brand && <BrandSection b={data.brand} name={who} />}
       {waitingBrand && <BrandWaiting gaveUp={polls >= 36} />}
       <Prescriptions rx={prescribe(data)} domain={domain} ownerToken={owner} onRechecked={reload} />
-      {!data.verified && !owner && <InlineVerify domain={domain} onVerified={reload} />}
+      {!data.verified && !owner && <InlineVerify domain={domain} category={data.category?.slug ?? null} onVerified={reload} />}
 
       <div className="panel">
         <div className="row">

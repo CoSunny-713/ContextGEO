@@ -51,4 +51,24 @@ describe("결과 화면 안 소유 확인", () => {
     expect(localStorage.getItem("cg:manage:x.example.com")).toBe("mt");
     expect(localStorage.getItem("cg:challenge:x.example.com")).toBeNull();
   });
+
+  it("업종은 지금 보이는 업종이 기본이고, 확인하는 사람이 바꾼 값으로 보낸다", async () => {
+    const bodies: Array<{ path: string; body: unknown }> = [];
+    mockFetch((path, body) => {
+      bodies.push({ path, body });
+      if (path.endsWith("/api/categories")) return { status: 200, json: { categories: [{ slug: "ai-meeting-notes", name: "AI 회의록" }, { slug: "crm", name: "CRM" }] } };
+      return { status: 201, json: { token: "cgv-aaaaaaaaaaaaaaaaaaaaaaaa", meta: "<meta>", file: { url: "https://x.example.com/f", content: "cgv-a" } } };
+    });
+    render(<InlineVerify domain="x.example.com" category="ai-meeting-notes" onVerified={() => {}} />);
+    const select = (await screen.findByLabelText("업종")) as HTMLSelectElement;
+    expect(select.value).toBe("ai-meeting-notes");
+    fireEvent.change(select, { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("서비스 이름"), { target: { value: "엑스" } });
+    fireEvent.click(screen.getByLabelText("사이트에 태그 한 줄 넣기"));
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "태그 받기" }));
+    await waitFor(() => expect(bodies.some((b) => b.path.endsWith("/site-verification"))).toBe(true));
+    const sent = bodies.find((b) => b.path.endsWith("/site-verification"))!.body as { categorySlug?: string };
+    expect(sent.categorySlug).toBeUndefined();
+  });
 });

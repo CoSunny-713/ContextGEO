@@ -20,6 +20,7 @@ const llm = () =>
 
 describe("runTier — 카테고리 측정 (P2-3 수용 테스트, fixture로 끝까지)", () => {
   it("5질문 × 4회 = 20응답, 판정 20회, 점수 저장", async () => {
+    await db.prepare("UPDATE companies SET verified_at = datetime('now') WHERE id = 1").run(); // 이름으로 찾는 건 확인된 회사만 (리뷰 H2)
     const fake = llm();
     const step = fakeStep();
     const out = await runTier({ db, llm: fake, budget: new LedgerBudget(), plan: DEFAULT_TIER_PLAN }, step, { tier: "category", trigger: "weekly", categoryId: 1 });
@@ -175,5 +176,54 @@ describe("v4: 일주일 분산 실행·검색 기록·카테고리 없는 브랜
     expect(fake.asks).toEqual(["뉴코은 어떤 서비스야?", "뉴코 가격 알려줘", "뉴코는 누구를 위한 서비스야?"]);
     const run = await db.prepare("SELECT category_id FROM measurement_runs WHERE id = ?").bind(out.runId).first<{ category_id: number | null }>();
     expect(run!.category_id).toBeNull();
+  });
+});
+
+describe("예산: 회사별 몫과 하루 쉬고 이어가기 (리뷰 H3, 11-30)", () => {
+  it("이름 진단은 하루 상한의 일부만 쓴다: 막혀도 업종 측정 몫은 남는다", async () => {
+    await db.prepare("UPDATE companies SET verified_at = datetime('now') WHERE id = 1").run();
+    const budget = new LedgerBudget(0.05); // 회사별 몫 $0.025 → 예약 $0.016은 1번만
+    const brand = await runTier({ db, llm: llm(), budget, plan: DEFAULT_TIER_PLAN }, fakeStep(), { tier: "brand", trigger: "on_register", categoryId: 1, companyId: 1 });
+    expect(brand).toMatchObject({ status: "budget_blocked", reason: "company_daily_cap", responses: 1 });
+    expect(budget.pools.every((p) => p === "company")).toBe(true);
+    // 같은 날 업종 질문은 남은 몫으로 돈다
+    const r = await budget.reserve(16_000, "shared");
+    expect(r.ok).toBe(true);
+  });
+
+  it("하루 상한에 막힌 업종 측정은 하루 쉬고 같은 질문부터 이어서 끝낸다", async () => {
+    await db.prepare("UPDATE companies SET verified_at = datetime('now') WHERE id = 1").run();
+    const budget = new LedgerBudget(0.15);
+    const fake = llm();
+    const sleeps: string[] = [];
+    const step = {
+      ...fakeStep(),
+      sleep: async (name: string) => {
+        sleeps.push(name);
+        budget.ledger.state.daySpent = 0; // 다음 날
+      },
+    };
+    const out = await runTier({ db, llm: fake, budget, plan: DEFAULT_TIER_PLAN }, step, { tier: "category", trigger: "weekly", categoryId: 1 });
+    expect(out.status).toBe("done");
+    expect(out.responses).toBe(20);
+    expect(fake.asks).toHaveLength(20);
+    expect(sleeps.some((s) => s.startsWith("budget-wait:"))).toBe(true);
+    const run = await db.prepare("SELECT status FROM measurement_runs").first<{ status: string }>();
+    expect(run!.status).toBe("done");
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM scores WHERE company_id = 1").first<{ n: number }>()).toMatchObject({ n: 1 });
+  });
+
+  it("월 상한은 하루 쉬어도 안 풀리므로 기다리지 않고 멈춘다. 기다림도 최대 횟수까지만", async () => {
+    const monthly = new LedgerBudget(1, 0.05);
+    const s1: string[] = [];
+    const a = await runTier({ db, llm: llm(), budget: monthly, plan: DEFAULT_TIER_PLAN }, { ...fakeStep(), sleep: async (n: string) => void s1.push(n) }, { tier: "category", trigger: "weekly", categoryId: 1 });
+    expect(a).toMatchObject({ status: "budget_blocked", reason: "monthly_cap" });
+    expect(s1).toHaveLength(0);
+
+    const daily = new LedgerBudget(0.05);
+    const s2: string[] = [];
+    const b = await runTier({ db, llm: llm(), budget: daily, plan: DEFAULT_TIER_PLAN }, { ...fakeStep(), sleep: async (n: string) => void s2.push(n) }, { tier: "category", trigger: "weekly", categoryId: 1 });
+    expect(b).toMatchObject({ status: "budget_blocked", reason: "daily_cap" });
+    expect(s2).toEqual(["budget-wait:1", "budget-wait:2", "budget-wait:3"]);
   });
 });

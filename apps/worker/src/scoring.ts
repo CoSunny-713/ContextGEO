@@ -7,18 +7,25 @@ import {
 
 export interface CompanyRow { id: number; domain: string; name: string; aliases_json: string; category_id: number | null; verified_at: string | null }
 
+/** 이름을 모를 때 쓰는 식별: 도메인과 도메인 앞부분(3자 이상). 누가 입력한 값도 들어가지 않는다. */
+export function domainIdentity(domain: string): CompanyIdentity {
+  const label = domain.split(".")[0] ?? "";
+  return { name: label.length >= 3 ? label : domain, aliases: [], domain };
+}
+
 /**
- * 회사 식별 정보. 별칭은 소유 확인 후에만 쓴다 (레드팀 2-4: 확인 전 별칭에 "회의록"을 넣으면 발견도 100%).
+ * 회사 식별 정보. 이름·별칭은 소유 확인 후에만 쓴다.
+ * 확인 전에는 등록한 사람이 넣은 이름을 믿을 수 없다: 남의 도메인에 "클로바노트"를 넣으면 발견도 40점이 공개됐다 (리뷰 H2, 11-30).
+ * 레드팀 2-4(확인 전 별칭에 "회의록")와 같은 이유. 확인 전에는 도메인으로만 찾는다.
  * generic을 주면 카테고리 이름·질문 문구·답변 절반 이상에 나오는 말은 별칭에서 뺀다.
  */
 export function identityOf(row: CompanyRow, generic?: GenericContext): CompanyIdentity {
+  if (!row.verified_at) return domainIdentity(row.domain);
   let aliases: string[] = [];
-  if (row.verified_at) {
-    try {
-      const a = JSON.parse(row.aliases_json);
-      if (Array.isArray(a)) aliases = a.filter((x): x is string => typeof x === "string");
-    } catch { /* ignore */ }
-  }
+  try {
+    const a = JSON.parse(row.aliases_json);
+    if (Array.isArray(a)) aliases = a.filter((x): x is string => typeof x === "string");
+  } catch { /* ignore */ }
   if (generic) aliases = aliases.filter((a) => !isGenericTerm(a, generic));
   return { name: row.name, aliases, domain: row.domain };
 }
@@ -123,6 +130,12 @@ export async function rescoreCompany(db: D1Database, companyId: number, cache?: 
   return { ...result, rank, badge };
 }
 
+export async function categoryCompanyIds(db: D1Database, categoryId: number): Promise<number[]> {
+  const { results } = await db.prepare("SELECT id FROM companies WHERE category_id = ? ORDER BY id").bind(categoryId).all<{ id: number }>();
+  return results.map((r) => r.id);
+}
+
+/** 관리자 재채점용 (한 요청 안에서 업종 전체). 측정 Workflow는 회사마다 step을 나눈다 */
 export async function rescoreCategory(db: D1Database, categoryId: number) {
   const { results } = await db.prepare("SELECT id FROM companies WHERE category_id = ?").bind(categoryId).all<{ id: number }>();
   const cache = new Map<number, { stored: StoredResponse[]; generic: GenericContext }>();
@@ -157,8 +170,7 @@ export async function searchStoredAnswers(db: D1Database, domain: string): Promi
   const { results: runs } = await db
     .prepare("SELECT MAX(id) AS id FROM measurement_runs WHERE tier = 'category' AND status = 'done' GROUP BY category_id")
     .all<{ id: number }>();
-  const label = domain.split(".")[0] ?? "";
-  const who = { name: label.length >= 3 ? label : domain, aliases: [], domain };
+  const who = domainIdentity(domain);
   let checked = 0;
   let mentioned = 0;
   for (const run of runs.slice(0, 20)) {
