@@ -2,6 +2,7 @@ import { fillTemplate, MEASUREMENT_SPEC, revalidateClaims, revalidateRecommendat
 import type { BudgetPort } from "./budget";
 import { ASK_RESERVE_MICRO, costMicro, JUDGE_RESERVE_MICRO, type LlmClient } from "./llm";
 import { categoryCompanyIds, rescoreCompany } from "./scoring";
+import { checkSourceUrl, sourceUrlsForRun } from "./sources";
 
 /**
  * 측정 엔진. Workflows의 step과 같은 모양(StepLike)만 받으므로 테스트에서 가짜 step으로 끝까지 돌릴 수 있다.
@@ -18,6 +19,8 @@ export interface EngineDeps {
   llm: LlmClient;
   budget: BudgetPort;
   plan: TierPlan;
+  /** 출처 갭용 페이지 읽기. 없으면(테스트 일부) 출처 검사를 건너뛴다. 남의 사이트를 읽을 뿐 AI 호출은 없다 */
+  fetcher?: typeof fetch;
 }
 
 export interface RunRequest {
@@ -171,6 +174,14 @@ export async function runTier(deps: EngineDeps, step: StepLike, req: RunRequest)
     for (const id of ids) await step.do(`rescore:${id}`, async () => { await rescoreCompany(deps.db, id); });
   } else {
     await step.do("rescore", async () => { await rescoreCompany(deps.db, req.companyId!); });
+  }
+  // 출처 갭: 이번 답변들이 2번 이상 읽은 페이지를 한 장씩 읽어 이름만 대조 (페이지 하나 = step 하나, AI 호출 0)
+  const fetcher = deps.fetcher;
+  if (tier.sharedAcrossCategory && fetcher) {
+    const urls = await step.do("sources:list", () => sourceUrlsForRun(deps.db, runId));
+    for (const [i, url] of urls.entries()) {
+      await step.do(`source:${i}`, async () => (await checkSourceUrl(deps.db, runId, req.categoryId, url, fetcher)).ok);
+    }
   }
   return { runId, status: "done", responses: responseIds.length, costMicro: cost };
 }

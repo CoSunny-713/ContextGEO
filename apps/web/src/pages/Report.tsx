@@ -6,12 +6,14 @@ import { BrandSection, DiagnosisSection, SearchSection } from "../components/Dia
 import { CheckRow, Seal } from "../components/Paper";
 import { InlineVerify } from "../components/InlineVerify";
 import { Prescriptions } from "../components/Prescriptions";
+import { SourceGapSection } from "../components/SourceGap";
 import { ShareCard, type CardExtra } from "../components/ShareCard";
 import { prescribe } from "../lib/prescribe";
 import { docsItemPoints, isScored } from "../lib/advice";
 import { changeLine, weekCounts } from "../lib/diagnose";
 import { ladderSteps } from "../lib/ladder";
 import { manageStore } from "../lib/manage";
+import { CHANGE_LABEL, pctRange } from "../lib/progress";
 import { revealStore } from "../lib/reveal";
 import { RANK_ORDER, viewOf } from "../lib/view";
 import { Link } from "../router";
@@ -71,7 +73,7 @@ export function Report({ domain }: { domain: string }) {
         {data.brand && <BrandSection b={data.brand} name={who} />}
         {waitingBrand && <BrandWaiting gaveUp={polls >= 36} />}
         {!data.verified && !manageStore.get(domain) && <InlineVerify domain={domain} category={data.category?.slug ?? null} onVerified={reload} />}
-        <Prescriptions rx={prescribe(data)} domain={domain} ownerToken={manageStore.get(domain)} onRechecked={reload} />
+        <Prescriptions rx={prescribe(data)} domain={domain} ownerToken={manageStore.get(domain)} onRechecked={reload} report={data} />
         <p className="sub">{data.category ? "업종 공통 질문은 매주 월요일부터 일주일에 나눠 묻고, 끝나면 직급을 매겨요." : "업종을 고르면 업종 공통 질문으로 AI가 우리를 추천하는지도 매주 재요."}</p>
       </>
     );
@@ -125,7 +127,8 @@ export function Report({ domain }: { domain: string }) {
       {data.diagnosis && <SearchSection d={data.diagnosis} />}
       {data.brand && <BrandSection b={data.brand} name={who} />}
       {waitingBrand && <BrandWaiting gaveUp={polls >= 36} />}
-      <Prescriptions rx={prescribe(data)} domain={domain} ownerToken={owner} onRechecked={reload} />
+      <SourceGapSection r={data} ownerToken={owner} onChanged={reload} />
+      <Prescriptions rx={prescribe(data)} domain={domain} ownerToken={owner} onRechecked={reload} report={data} />
       {!data.verified && !owner && <InlineVerify domain={domain} category={data.category?.slug ?? null} onVerified={reload} />}
 
       <div className="panel">
@@ -159,6 +162,15 @@ export function Report({ domain }: { domain: string }) {
       )}
 
       {history.length > 1 && <History points={history} />}
+      {(data.changes ?? []).length > 0 && (
+        <section className="stack-sm" aria-labelledby="changes">
+          <h2 className="t2" id="changes">바꾼 기록</h2>
+          <p className="small" style={{ margin: 0 }}>회사가 직접 남긴 기록이에요. 점수가 오른 게 이것 때문인지는 같은 기간 경쟁사 등장률과 같이 봐야 해요.</p>
+          <ul className="small" style={{ margin: 0 }}>
+            {data.changes!.map((c, i) => <li key={`${c.changedOn}-${i}`}>{c.changedOn.slice(5).replace("-", "/")} · {CHANGE_LABEL[c.kind] ?? c.kind}</li>)}
+          </ul>
+        </section>
+      )}
 
       {!data.screening && <p className="alert" style={{ margin: 0 }}>사이트 점검 기록이 없어요. <Link to="/">첫 화면에서 받아 주세요</Link>.</p>}
 
@@ -180,6 +192,25 @@ export function Report({ domain }: { domain: string }) {
                 ))}
             </ul>
           </div>
+        )}
+        {(data.competitors ?? []).length > 1 && (
+          <details>
+            <summary>우리와 경쟁사, 같은 답변으로 센 등장률</summary>
+            <table className="ev">
+              <thead><tr><th>이름</th><th className="n">이름이 나온 답변</th><th className="n">범위</th><th className="n">언급 점유율</th></tr></thead>
+              <tbody>
+                {data.competitors!.map((c) => (
+                  <tr key={`${c.ours}-${c.name}`}>
+                    <td className={c.ours ? "us" : undefined}>{c.name}{c.ours && " (우리)"}</td>
+                    <td className="n">{c.n}개 중 {c.k}개</td>
+                    <td className="n">{pctRange(c.range.low, c.range.high)}</td>
+                    <td className="n">{Math.round(c.share * 100)}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="small">경쟁사는 이번 주 추천 목록에 2번 이상 나온 곳이에요. 범위는 같은 질문을 반복한 답변끼리 비슷한 정도까지 넣어 넓게 잡았어요. 모두 같이 오르내리면 우리가 고친 효과가 아니라 AI 쪽 변화로 봐요.</p>
+          </details>
         )}
         {ins && ins.citedSites.length > 0 && (
           <div className="stack-sm">

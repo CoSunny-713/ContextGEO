@@ -1,0 +1,6 @@
+{
+  "name": "context-geo-pilot",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@anthropic-ai/sdk": "latest", "zod": "^4.6.7" }
+}

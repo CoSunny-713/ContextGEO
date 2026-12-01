@@ -19,7 +19,7 @@ export class MeasureWorkflow extends WorkflowEntrypoint<Env, RunRequest> {
       sleep: (name: string, ms: number) => step.sleep(name, ms),
     };
     const outcome = await runTier(
-      { db: this.env.DB, llm: new AnthropicLlm(this.env.GEO_CLAUDE_KEY), budget: budgetStub(this.env.BUDGET), plan: DEFAULT_TIER_PLAN },
+      { db: this.env.DB, llm: new AnthropicLlm(this.env.GEO_CLAUDE_KEY), budget: budgetStub(this.env.BUDGET), plan: DEFAULT_TIER_PLAN, fetcher: (input, init) => fetch(input, init) },
       adapter,
       event.payload,
     );

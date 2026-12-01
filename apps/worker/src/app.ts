@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { categoryInsights, compareTotals, DEFAULT_TIER_PLAN, isGenericTerm, isUsable, MEASUREMENT_SPEC, RANKS, displayTitle, observe, pointsToPromotion, type InsightInput, type RankId } from "@geo/core";
+import { brandRates, categoryInsights, compareTotals, DEFAULT_TIER_PLAN, detectCompetitors, isGenericTerm, isUsable, MEASUREMENT_SPEC, nameIdentity, RANKS, displayTitle, observe, pointsToPromotion, type InsightInput, type RankId } from "@geo/core";
 import { randomToken, saltedHash, sha256Hex } from "./crypto";
 import type { Env } from "./env";
 import { normalizeDomainInput } from "./fetcher";
@@ -11,6 +11,7 @@ import { runScreening } from "./screening";
 import { brandDiagnosis, categoryCitedSnippets, categoryDiagnosis, categoryTopQueries, scoreWindowSize, genericContext, identityOf, provisionalScore, rescoreCategory, rescoreCompany, scoreHistory, scoredDocsPassed, searchStoredAnswers, toStored, weeklyMentions } from "./scoring";
 import { verifyTurnstile } from "./turnstile";
 import { siteHasToken, VERIFY_FILE_PATH, VERIFY_META_NAME } from "./siteverify";
+import { sourceGapForCompany } from "./sources";
 import type { RunRequest } from "./engine";
 
 export interface AppDeps {
@@ -89,6 +90,23 @@ const SiteStartBody = z.object({
   consentRequired: z.literal(true),
   turnstileToken: z.string(),
 });
+
+/** 변경 기록 (전후 비교의 전제). 메모는 소유자만 본다 */
+const CHANGE_KINDS = ["page", "price", "comparison", "outreach", "listing", "robots", "other"] as const;
+const ChangeBody = z.object({
+  changedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  kind: z.enum(CHANGE_KINDS),
+  note: z.string().trim().min(1).max(300),
+  url: z.string().trim().max(500).url().startsWith("https://").nullish(),
+});
+const MAX_CHANGES = 200;
+
+/** 처방 상태. key = 처방 id 또는 "gap:<url>". "확인됨"은 저장하지 않고 화면이 기계 확인으로 계산한다 */
+const PrescriptionBody = z.object({
+  key: z.string().min(1).max(520).regex(/^[\x21-\x7e]+$/),
+  status: z.enum(["todo", "doing", "done"]),
+});
+const MAX_PRESCRIPTION_KEYS = 200;
 
 const IdentityBody = z.object({
   name: z.string().trim().min(1).max(60),
@@ -414,6 +432,55 @@ export function createApp(deps: AppDeps) {
     return c.json({ queued: true, id }, 202);
   });
 
+  /** 변경 기록 목록 (소유자: 메모 포함) */
+  app.get("/api/manage/changes", async (c) => {
+    const co = await ownerCompany(c);
+    if (!co) return c.json({ error: "unauthorized" }, 401);
+    const { results } = await c.env.DB.prepare("SELECT id, changed_on, kind, note, url FROM company_changes WHERE company_id = ? ORDER BY changed_on DESC, id DESC")
+      .bind(co.id).all<{ id: number; changed_on: string; kind: string; note: string; url: string | null }>();
+    return c.json({ changes: results.map((r) => ({ id: r.id, changedOn: r.changed_on, kind: r.kind, note: r.note, url: r.url })) });
+  });
+
+  /** 변경 기록 추가. 날짜는 오늘(UTC 기준 +1일 여유)보다 뒤일 수 없다 */
+  app.post("/api/manage/changes", async (c) => {
+    const co = await ownerCompany(c);
+    if (!co) return c.json({ error: "unauthorized" }, 401);
+    const parsed = ChangeBody.safeParse(await jsonBody(c));
+    if (!parsed.success) return c.json({ error: "invalid_input" }, 400);
+    const day = new Date(`${parsed.data.changedOn}T00:00:00Z`);
+    if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== parsed.data.changedOn || day.getTime() > now() + 86400_000) return c.json({ error: "invalid_date" }, 400);
+    const count = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM company_changes WHERE company_id = ?").bind(co.id).first<{ n: number }>();
+    if ((count?.n ?? 0) >= MAX_CHANGES) return c.json({ error: "too_many" }, 400);
+    const row = await c.env.DB.prepare("INSERT INTO company_changes (company_id, changed_on, kind, note, url) VALUES (?, ?, ?, ?, ?) RETURNING id")
+      .bind(co.id, parsed.data.changedOn, parsed.data.kind, parsed.data.note, parsed.data.url ?? null).first<{ id: number }>();
+    return c.json({ ok: true, id: row!.id });
+  });
+
+  app.post("/api/manage/changes/delete", async (c) => {
+    const co = await ownerCompany(c);
+    if (!co) return c.json({ error: "unauthorized" }, 401);
+    const body = (await jsonBody(c)) as { id?: unknown } | null;
+    if (typeof body?.id !== "number" || !Number.isInteger(body.id)) return c.json({ error: "invalid_input" }, 400);
+    const r = await c.env.DB.prepare("DELETE FROM company_changes WHERE id = ? AND company_id = ?").bind(body.id, co.id).run();
+    return c.json({ ok: true, deleted: r.meta.changes ?? 0 });
+  });
+
+  /** 처방 상태 바꾸기 (할 일 / 하는 중 / 했어요) */
+  app.post("/api/manage/prescriptions", async (c) => {
+    const co = await ownerCompany(c);
+    if (!co) return c.json({ error: "unauthorized" }, 401);
+    const parsed = PrescriptionBody.safeParse(await jsonBody(c));
+    if (!parsed.success) return c.json({ error: "invalid_input" }, 400);
+    const exists = await c.env.DB.prepare("SELECT 1 AS x FROM prescription_status WHERE company_id = ? AND key = ?").bind(co.id, parsed.data.key).first();
+    if (!exists) {
+      const count = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM prescription_status WHERE company_id = ?").bind(co.id).first<{ n: number }>();
+      if ((count?.n ?? 0) >= MAX_PRESCRIPTION_KEYS) return c.json({ error: "too_many" }, 400);
+    }
+    await c.env.DB.prepare("INSERT INTO prescription_status (company_id, key, status) VALUES (?, ?, ?) ON CONFLICT(company_id, key) DO UPDATE SET status = excluded.status, updated_at = datetime('now')")
+      .bind(co.id, parsed.data.key, parsed.data.status).run();
+    return c.json({ ok: true });
+  });
+
   /** 내 회사 정보·이메일 전부 삭제 (레드팀 필수 6) */
   app.post("/api/manage/delete", async (c) => {
     const co = await ownerCompany(c);
@@ -425,6 +492,8 @@ export function createApp(deps: AppDeps) {
       db.prepare("DELETE FROM measurement_runs WHERE company_id = ?").bind(co.id),
       db.prepare("DELETE FROM scores WHERE company_id = ?").bind(co.id),
       db.prepare("DELETE FROM company_facts WHERE company_id = ?").bind(co.id),
+      db.prepare("DELETE FROM company_changes WHERE company_id = ?").bind(co.id),
+      db.prepare("DELETE FROM prescription_status WHERE company_id = ?").bind(co.id),
       db.prepare("DELETE FROM magic_links WHERE company_id = ?").bind(co.id),
       db.prepare("DELETE FROM site_challenges WHERE company_id = ?").bind(co.id),
       db.prepare("DELETE FROM screenings WHERE domain = ?").bind(co.domain),
@@ -508,6 +577,24 @@ export function createApp(deps: AppDeps) {
     // 등장한 답변을 먼저 보여준다
     answers = [...answers.filter((a) => a.mentioned), ...answers.filter((a) => !a.mentioned)];
     const diagnosis = run ? await categoryDiagnosis(c.env.DB, run.id, who) : null;
+    // 경쟁사 등장률: 진단과 같은 이번 주 측정, 같은 규칙. 우리도 같은 표에 (설계 문서 4장 4번)
+    const usableRows = stored.filter(isUsable);
+    const competitorNames = detectCompetitors(usableRows, who);
+    const competitors = run ? brandRates(usableRows, who, competitorNames.map((n) => nameIdentity(n))).map((b) => ({
+      name: b.ours ? (co.verified_at ? co.name : co.domain) : b.name,
+      ours: b.ours,
+      k: b.mentioned.k,
+      n: b.mentioned.n,
+      range: { low: b.mentioned.interval.low, high: b.mentioned.interval.high },
+      share: b.share,
+      recommended: b.recommended,
+    })) : null;
+    const sourceGap = run ? await sourceGapForCompany(c.env.DB, run.id, who) : null;
+    // 공개: 바꾼 날과 종류만 (메모는 소유자만). 처방 상태는 공개 (전후 비교의 근거)
+    const { results: changeRows } = await c.env.DB.prepare("SELECT changed_on, kind FROM company_changes WHERE company_id = ? ORDER BY changed_on DESC, id DESC LIMIT 50")
+      .bind(co.id).all<{ changed_on: string; kind: string }>();
+    const { results: statusRows } = await c.env.DB.prepare("SELECT key, status, updated_at FROM prescription_status WHERE company_id = ?")
+      .bind(co.id).all<{ key: string; status: string; updated_at: string }>();
     const win = co.category_id === null ? null : await scoreWindowSize(c.env.DB, co.category_id);
     const brand = await brandDiagnosis(c.env.DB, co.id, co.domain);
     const s = await c.env.DB.prepare("SELECT total, ci_low, ci_high, rank, badge, sample_size, metrics_json, spec_version, scoring_version, computed_at FROM scores WHERE company_id = ? ORDER BY id DESC LIMIT 1")
@@ -540,6 +627,10 @@ export function createApp(deps: AppDeps) {
       prompts,
       insights: run ? categoryInsights(insightRows, who) : null,
       diagnosis,
+      competitors,
+      sourceGap,
+      changes: changeRows.map((r) => ({ changedOn: r.changed_on, kind: r.kind })),
+      prescriptionStatus: statusRows.map((r) => ({ key: r.key, status: r.status, updatedAt: r.updated_at })),
       brand,
       ...hist,
       // 총점 변화가 오차를 넘을 때만 "올랐어요/내렸어요" (레드팀 2-2)
