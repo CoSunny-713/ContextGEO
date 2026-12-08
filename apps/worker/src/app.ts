@@ -29,7 +29,8 @@ const BASIS_LABEL = {
   engine: "Claude API",
   model: MEASUREMENT_SPEC.model,
   specVersion: MEASUREMENT_SPEC.version,
-  text: "Claude API 기준 (웹 검색 사용) · AI 생성 답변 분석 · Claude 앱이나 다른 AI의 답변과 다를 수 있음",
+  // 검색 횟수를 밝힌다: '결과에 없음' 진단은 답변당 이 횟수의 검색 결과만 본 것이다 (2026-12-08 리서치 레드팀)
+  text: `Claude API 기준 (웹 검색 답변당 최대 ${MEASUREMENT_SPEC.webSearchMaxUses}회) · AI 생성 답변 분석 · Claude 앱이나 다른 AI의 답변과 다를 수 있음`,
 } as const;
 const SITE_CHALLENGE_TTL_MS = 7 * 24 * 3600 * 1000;
 const MAGIC_LINK_TTL_MS = 30 * 60 * 1000;
