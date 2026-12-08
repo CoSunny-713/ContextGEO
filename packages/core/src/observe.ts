@@ -27,9 +27,19 @@ export interface StoredResponse {
   truncated?: boolean;
 }
 
-/** 표본에서 뺄 답변: 잘렸거나 검색 도구가 오류를 냈다 (레드팀 2-5). 검색을 안 한 답변은 실제 답변이므로 표본에 남긴다. */
+/**
+ * 검색 횟수 한도(max_uses)를 넘긴 두 번째 시도에서 나는 오류 코드.
+ * 앞선 검색이 결과를 돌려줬다면 답변은 그 결과를 근거로 끝까지 나온 정상 답변이다.
+ * 실측 2026-12-08 doppia 파일럿: 업종 답변 20개 중 8개가 이 경우였다 (모두 결과 9~10개, stop_reason end_turn).
+ */
+const MAX_USES_EXCEEDED = "max_uses_exceeded";
+
+/** 표본에서 뺄 답변: 잘렸거나 검색 도구가 오류를 내서 검색 결과 없이 답했다 (레드팀 2-5). 검색을 안 한 답변은 실제 답변이므로 표본에 남긴다. */
 export function isUsable(r: StoredResponse): boolean {
-  return !r.truncated && !(r.search?.error);
+  if (r.truncated) return false;
+  const err = r.search?.error;
+  if (!err) return true;
+  return err === MAX_USES_EXCEEDED && (r.search?.results.length ?? 0) > 0;
 }
 
 export function observe(r: StoredResponse, who: CompanyIdentity): ResponseObs {
