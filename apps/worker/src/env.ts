@@ -8,6 +8,11 @@ export interface Env {
   MEASURE_WORKFLOW: Workflow;
   /** Anthropic 키. Cloudflare Secret으로만 존재한다 (wrangler secret put GEO_CLAUDE_KEY). */
   GEO_CLAUDE_KEY?: string;
+  /** OpenAI 키 (ChatGPT API 측정). Cloudflare Secret으로만 (wrangler secret put GEO_OPENAI_KEY). 없으면 ChatGPT 측정을 하지 않는다 */
+  GEO_OPENAI_KEY?: string;
+  /** ChatGPT 측정 예산 (충전 크레딧이 따로라 Claude 상한과 따로 센다) */
+  OPENAI_DAILY_CAP_USD?: string;
+  OPENAI_MONTHLY_CAP_USD?: string;
   TURNSTILE_SECRET?: string;
   /** 관리 엔드포인트용 (Secret) */
   ADMIN_TOKEN?: string;

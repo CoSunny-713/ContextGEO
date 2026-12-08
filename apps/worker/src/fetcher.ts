@@ -90,7 +90,7 @@ async function readCapped(res: Response, maxBytes: number): Promise<{ text: stri
   return { text: new TextDecoder("utf-8").decode(merged), truncated };
 }
 
-export async function safeFetch(domain: string, path: string, fetcher: typeof fetch = fetch): Promise<FetchOutcome> {
+export async function safeFetch(domain: string, path: string, fetcher: typeof fetch = fetch, maxBytes: number = FETCH_LIMITS.maxBytes): Promise<FetchOutcome> {
   let url = new URL(`https://${domain}${path}`);
   for (let hop = 0; hop <= FETCH_LIMITS.maxRedirects; hop++) {
     if ((url.protocol !== "https:" && url.protocol !== "http:") || url.port !== "" || url.username || url.password) {
@@ -112,7 +112,7 @@ export async function safeFetch(domain: string, path: string, fetcher: typeof fe
         url = new URL(loc, url);
         continue;
       }
-      const { text, truncated } = await readCapped(res, FETCH_LIMITS.maxBytes);
+      const { text, truncated } = await readCapped(res, Math.min(maxBytes, FETCH_LIMITS.maxBytes));
       const headers: Record<string, string> = {};
       res.headers.forEach((v, k) => (headers[k.toLowerCase()] = v));
       return { ok: true, page: { url: url.toString(), status: res.status, headers, body: text, truncated } };

@@ -7,7 +7,7 @@
 | 항목 | 값 | 근거 |
 | --- | --- | --- |
 | 측정 모델 | `claude-haiku-5-5`, effort low, 시스템 프롬프트 없음, max_tokens 2000 | [결정] Haiku급 고정. 파일럿(pilot-2026-11-28)과 같은 조건으로 맞춤 |
-| 웹 검색 도구 | `web_search_20250305`, max_uses 1, user_location KR/Asia/Seoul | Haiku 5.5는 `web_search_20260209` 지원 목록에 없음 (claude-api 스킬 문서, 2026-11-03 캐시) |
+| 웹 검색 도구 | `web_search_20250305`, max_uses 1, user_location KR/Asia/Seoul | ~~Haiku 5.5는 `web_search_20260209` 지원 목록에 없음~~ → 2026-12-08 공식 문서로 정정, 아래 2026-12-08 항목 |
 | 단가 | 입력 $0.10/M, 출력 $0.50/M (프롬프트 100K 이하), 검색 $10/1,000회 | 같은 스킬 문서 가격표. [가정] 실측 후 Console 사용 내역과 대조 |
 | 카테고리 측정 | ~~5질문 × 4회~~ → 10질문 × 2회 = 20응답, 주 1회 시작(일 18시 UTC = 월 03시 KST) 후 7일 분산 | [결정] 판정기준 v4 1장 (2026-11-29) |
 | 브랜드 질문 | **등록 시 1회(정답 첫 입력 시) + 소유자 요청(주 1회 한도)**. 주간 자동 재측정 없음 | 비용 버그 수정: v3의 "100곳 × 3 × 4.33 ≈ $1.4/월"은 실제 ≈ $14.3/월. 테스트 `tiers-cost.test.ts`에 재현 |
@@ -71,3 +71,64 @@
 - `siteKey`는 Public Suffix List가 아닌 근사(co.kr 등 2단계 목록). 목록에 없는 공용 접미사는 한 사이트로 묶여 한도를 같이 씀 [추론]. 공용 접미사 등록 차단(M1)은 이번 범위 밖.
 - N2: `/api/screen` fresh의 도메인 한도를 Turnstile 통과 뒤에 셈.
 - H4 [결정, 사용자: Cloudflare 무료 플랜으로 시작]: 점수 사양은 그대로 두고 계산만 줄임. ① 부트스트랩 반복에서 응답 배열을 다시 만들지 않고 질문 묶음별 개수만 더함(같은 난수·같은 계산 순서, 예전 계산과 값이 같은지 테스트로 비교). ② 문자 정규화 결과를 기억하고, 빈칸 줄이기 정규식을 같은 결과의 빠른 식으로. ③ 측정 Workflow의 재채점을 회사 하나 = step 하나로. ④ 익명 사이트 재확인은 점수 항목 결과가 바뀐 때만 재채점. 이 환경(Node) 측정: 답변 60개 회사 1곳 재채점 계산 7.4ms → 첫 회사 2.7ms, 같은 답변의 다음 회사 1.0ms. Workers 실측은 배포 전 스테이징에서 확인 필요 [미확인].
+
+## 2026-12-01 출처 갭·경쟁사 등장률·변경 기록·처방 진행 + 파일럿 기준선 도구
+- 근거: 설계 문서 "Context GEO 엔진 동등성·실제 개선 설계" (2026-12-01). 사용자: 엔진은 시장 도구와 비슷하게, 쓰면 실제로 나아지는 게 있어야 함. 배포 없음.
+- 출처 갭: Peec AI의 Gap Analysis 정의("경쟁사는 언급하고 우리 브랜드는 언급하지 않는 출처")를 따름. 출처는 답변의 검색 결과·인용에서 2번 이상 잡힌 https 페이지, 측정 1회에 최대 20개. 계산은 `packages/core/src/gap.ts`(순수 함수), 서비스·파일럿이 같은 코드.
+- [제안] 출처 페이지는 측정 뒤 step 하나에 한 장씩 읽고, robots.txt(`ContextGEO-Checker`)를 지키며, 본문은 저장하지 않고 글자로 나온 이름만 저장(`source_checks`). LLM에 넣지 않음. 못 읽은 페이지는 추정하지 않고 "못 읽음".
+- [미확인] 출처 페이지 300KB 글자 추출이 무료 플랜 step당 CPU 10ms 안에 끝나는지. 배포 전 스테이징 실측 필요.
+- [추론] 유형별 "들어가는 방법"(`HOW_TO_GET_IN`)은 일반론. 화면에 [추론] 표시.
+- 경쟁사 등장률: 같은 답변·같은 규칙으로 센 횟수와 범위, 언급 점유율(Peec의 Share of Voice 개념). 순위 숫자는 쓰지 않음(절대 규칙 7). 경쟁사도 함께 오르면 우리 효과로 말하지 않는 대조군으로 씀.
+- 변경 기록(`company_changes`)·처방 진행(`prescription_status`): 소유자만 쓰고, 리포트에는 날짜·종류만 공개(메모는 소유자만).
+- 측정 사양(spec.ts)은 그대로라 SPEC_VERSION 유지. 업종 질문 틀 10개(`tools/pilot/templates.json`)는 아직 사양에 넣지 않음(사용자 승인 전).
+- Claude 웹 검색이 Brave를 쓴다는 보도: TechCrunch 2025-03-21. 지금도 그런지는 [미확인].
+- 파일럿 리포트의 AI 크롤러 이름(ClaudeBot, Claude-SearchBot, Claude-User, GPTBot, OAI-SearchBot, ChatGPT-User, PerplexityBot, Google-Extended)은 각 회사 공개 크롤러 문서 기준으로 알고 있으나 이번에 다시 열어보지 않음 [미확인].
+- 파일럿 "올랐다" 기준: 같은 질문 수로 다시 쟀을 때 피셔 정확검정 단측 5% (답변 독립 가정). 기준선 0/20이면 5/20 이상. 같은 질문 반복의 상관 때문에 실제로는 조금 더 필요할 수 있음 [추론].
+## 2026-12-08 기술 리서치 레드팀 (GEO_Technical_Research_2026-12-08 대조)
+리서치 문서의 제안을 코드와 판정기준 v4에 대조해 꼭 필요한 것만 반영. 이미 있는 것(검색 단계·인용 분리 5단계 진단, "Claude API 기준" 표시, 처방 근거 등급, llms.txt·JSON-LD 미채점)은 그대로 둔다.
+
+Claude 웹 검색 공식 문서 확인 (https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool, 2026-12-08 열람). 리서치 문서는 Claude를 다루지 않아 직접 확인함:
+- 도구 버전 3개: `web_search_20250305`(기본), `web_search_20260209`(동적 필터링: 모델이 코드로 결과를 걸러서 받음, Claude 4.6 이후 모델), `web_search_20260318`(응답 포함 제어). 지원 모델 목록에 `claude-haiku-5-5` 있음. 따라서 "Haiku 5.5는 20260209 미지원"이라는 11-28 근거는 틀렸다.
+- 그래도 기본형 유지 [제안]: 동적 필터링은 검색 결과를 코드 실행 안에서 거른 뒤 넘기므로 "검색 결과에 있었나" 관측의 뜻이 바뀐다. 파일럿 기준선과 같은 조건 유지.
+- `max_uses`: 한 턴의 검색 횟수 상한. 넘으면 해당 `web_search_tool_result`가 `max_uses_exceeded` 오류. 실패한 검색도 횟수에 포함, 오류 난 검색은 과금 안 함. 문서 표현: "Single-fact queries typically use 1–3 searches; comparative or multientity research can use 10 or more."
+- 결과가 0개인 검색은 오류가 아니라 빈 `content` 목록.
+- 결과 필드: `url`, `title`, `page_age`, `encrypted_content`. 문서는 결과 순서가 순위라고 말하지 않음 → 반환 순서를 순위로 쓰지 않는다 (현재 코드도 순서를 점수에 쓰지 않음).
+- 인용은 항상 켜져 있고, 최종 사용자에게 API 출력을 보여줄 때 원 출처 인용을 함께 보여야 함 → `AnswerText`가 이미 citation 링크를 같이 표시.
+- 가격: 검색 1,000회당 $10 + 결과 토큰은 입력 토큰으로 과금 (기존 단가와 같음).
+
+바꾼 것:
+- 리포트 기준 문구에 검색 횟수 표시: "Claude API 기준 (웹 검색 답변당 최대 N회)". 이유: '검색 결과에 없음' 진단은 답변당 N회 검색 결과만 본 것이고, 위 문서상 비교형 질문은 보통 더 많이 검색한다. doppia 파일럿에서도 20개 중 8개가 두 번째 검색을 시도했다 (PR 8).
+- 처방 근거 "GEO 논문"을 A → C. 리서치 6.1·13장: 대상 문서를 모델 입력에 미리 넣어 준 생성 단계 실험이라 실제 웹 검색 효과로 옮길 수 없다. 이 근거를 쓰는 처방(수치·외부 출처)은 원래 점수 밖·추론 표시라 점수 영향 없음.
+
+바꾸지 않은 것 (이유):
+- 진입률·조건부 인용률 지표 추가: 5단계 진단이 같은 질문(어디서 빠졌나)에 이미 답한다. doppia처럼 결과 진입이 0이면 조건부 인용률은 분모가 0이라 정의되지 않는다.
+- ~~max_uses 1 → 더 크게: 사용자 결정 사항~~ → 같은 날 사용자 결정으로 3회 (아래).
+- 실험 수준 A·B (자체 RAG 재현), 인용 정합률·사실 오류율, Jaccard 조건 비교: 출시 범위 밖이고 비용이 든다.
+
+## 2026-12-08 측정 사양 v4.1: 웹 검색 답변당 최대 3회
+- [결정] 사용자 (결정 카드 "최대 3회로 올리기"). 이유: 위 공식 문서상 비교형 질문은 여러 번 검색하고, doppia 파일럿 20개 중 8개가 두 번째 검색을 시도했다. 1회로 자르면 '검색 결과에 없음'이 실제 Claude 검색보다 좁은 범위만 본다.
+- 바뀐 것: `webSearchMaxUses` 1 → 3, `SPEC_VERSION` v4.0 → v4.1. 질문 문구는 그대로라 마이그레이션 `0007`이 v4.0 질문을 v4.1로 복사한다 (0006은 PR 7 몫). 점수·추이는 버전별로 끊기므로 v4.0 측정은 v4.1 점수에 섞이지 않는다.
+- 비용 [계산·가정]: 답변 1개 예약액 ≈ $0.017 → ≈ $0.037 (검색 3회 × $0.01 + 입력 50K + 출력 4,000 상한). 검색을 3번 다 쓰는 최악의 경우 업종 하나 주간 20답변 ≈ 월 $2.7 (이전 ≈ $1.0). 실제는 검색 횟수 분포에 달림: 파일럿에서 두 번째 검색 시도는 20개 중 8개였고 세 번째 이상은 1회 한도라 관측 못 함 [미확인]. 하루 $1·월 $9 상한은 그대로 → 최악이면 한 달에 업종 약 3개까지. `cost.ts`의 `usdPerCall`은 호출하는 쪽 가정값이라 그대로 두고, 첫 v4.1 실측 usage로 교체한다.
+- doppia 기준선(2026-12-08)은 v4.0(검색 1회)이라 v4.1 결과와 바로 비교하지 않는다. 고치기 전에 파일럿을 검색 3회로 다시 재서 새 기준선으로 쓴다 (`pilot/doppia/README.md` 전후 비교 규칙 1).
+
+
+## 2026-12-08 두 번째 엔진: ChatGPT API (Gemini는 보류)
+- 요청 (사용자): "충전해놓은 거 활용 + Gemini를 두 번째 엔진으로 먼저". 근거: doppia가 Claude API 0/20인데 사용자는 ChatGPT에서 보인다고 함 → 엔진 하나만 보면 진단이 틀릴 수 있음.
+- **Gemini를 넣지 않은 이유** (Gemini API 추가 약관 https://ai.google.dev/gemini-api/terms, 2026-03-23 시행, 2026-12-08 열람):
+  - Grounding with Google Search 결과(Grounded Results)는 "the end user who submitted the prompt"에게 Search Suggestions와 함께만 보여줄 수 있다.
+  - Grounded Results·Search Suggestions를 "cache, frame, syndicate, resell, analyze, train on, or otherwise learn from" 할 수 없다.
+  - 우리 서비스는 검색 기반 답변을 세고(분석) 질문하지 않은 창업자에게 보여준다 → 정면으로 걸린다 [추론, 법률 판단 아님]. 같은 용도의 개발자가 이 조항 때문에 검색을 껐다는 포럼 글(https://discuss.ai.google.dev/t/grounding-with-google-search-for-a-paid-brand-monitoring-saas-permitted-or-is-there-a-license/199077, 2026-11-08)이 있고, 답변은 법률 판단을 거절했다.
+  - 무료 등급 (가격표 https://ai.google.dev/gemini-api/docs/pricing): 검색 grounding 무료는 gemini-2.5-flash / 2.5-flash-lite만 (하루 500회 공유). Gemini 3 계열 무료 등급은 grounding "Not available". 무료 등급 입력은 Google 제품 개선과 사람 검토에 쓰인다.
+  - 결정 대기: 사용자 결정 카드 (ChatGPT 먼저 / 검색 없는 Gemini 참고 지표 / 위험 알고 Gemini 검색).
+- **ChatGPT API** (OpenAI Responses API + `web_search`, https://developers.openai.com/api/docs/guides/tools-web-search, 2026-12-08 열람):
+  - 문서상 조건: 웹 결과를 보여줄 때 인라인 인용을 눈에 띄는 클릭 가능한 링크로 → 결과 화면은 엔진별 숫자만 보여주고 ChatGPT 답변 원문은 아직 안 보여준다. 원문을 보여줄 때는 인용 링크를 같이 (AnswerText와 같은 방식).
+  - 분석 금지 조항은 이 문서에서 못 봤다. 이용약관 전체는 다시 읽지 않음 [미확인].
+  - 검색 결과 목록: `include: ["web_search_call.action.sources"]` (모델이 본 URL 전체). 검색 횟수 상한은 문서에 없음 → `max_tool_calls: 3`을 보낸다. 이 파라미터는 응답 객체에 필드가 있는 것만 확인, 설명은 못 읽음 [미확인] → 파일럿 `--smoke`로 확인.
+  - 모델 `gpt-6-luna`, 단가 입력 $0.05/M·캐시 $0.005/M·출력 $0.25/M, 검색 $10/1k: 2026-11-29 가격표 열람값(pilot_openai.mjs). 웹 검색 지원 여부 [미확인].
+- 설계 [제안]:
+  - 질문 문구·반복(10×2)·출력 상한·검색 상한(3)·한국 위치는 Claude와 같다. 판정(추천 추출)은 Claude가 같은 규칙으로 한다 (엔진마다 판정기가 다르면 비교가 안 됨).
+  - 점수·직급·진단·처방·출처 갭은 Claude 측정만 (`measurement_runs.engine = 'claude'`, migration 0008). ChatGPT는 결과 화면 "다른 AI에도 같은 질문을 했어요" 표에 빈도·답변 수·범위만. 순위 숫자 없음.
+  - 엔진 설정은 `packages/core/src/engines.ts` (자체 버전 `openai-1`). Claude 측정 사양(spec.ts)은 그대로라 SPEC_VERSION 유지.
+  - 업종 질문만, 격주 자동 (`everyWeeks: 2`). 이름 질문·정확도는 Claude만.
+  - 예산은 따로: Budget DO 안에 엔진별 장부(Claude는 기존 키 그대로). 기본 하루 $0.5·월 $2. 업종 1개 20답변 최악 ≈ $0.67 (예약 $0.0335/답변) → 충전 $5로 격주 업종 1개 약 3~4달 [계산·가정]. 판정 비용은 Claude 예산.
+  - 키: Worker Secret `GEO_OPENAI_KEY` (없으면 ChatGPT 측정 안 함). 파일럿도 `GEO_OPENAI_KEY`.

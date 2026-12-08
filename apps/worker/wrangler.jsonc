@@ -12,6 +12,7 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BudgetCounter"] }],
   "workflows": [{ "name": "measure", "binding": "MEASURE_WORKFLOW", "class_name": "MeasureWorkflow" }],
   "triggers": { "crons": ["0 18 * * SUN", "0 19 * * *"] },
-  "vars": { "DAILY_CAP_USD": "1", "MONTHLY_CAP_USD": "9", "SELF_DOMAIN": "" }
+  "vars": { "DAILY_CAP_USD": "1", "MONTHLY_CAP_USD": "9", "OPENAI_DAILY_CAP_USD": "0.5", "OPENAI_MONTHLY_CAP_USD": "2", "SELF_DOMAIN": "" }
   // Secrets (wrangler secret put): GEO_CLAUDE_KEY, TURNSTILE_SECRET, ADMIN_TOKEN, HASH_SALT
+  // 선택: GEO_OPENAI_KEY (있을 때만 ChatGPT API로 격주 업종 측정)
 }

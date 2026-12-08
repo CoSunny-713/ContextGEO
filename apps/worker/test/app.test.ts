@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, emailMatchesDomain } from "../src/app";
+import { MEASUREMENT_SPEC } from "@geo/core";
 import type { RunRequest } from "../src/engine";
 import { createFakeD1 } from "./fake-d1";
 import { seedCategory } from "./seed";
@@ -210,6 +211,10 @@ describe("관리자", () => {
     const r = await t.call("POST", "/api/admin/measure", { categorySlug: "ai-meeting-notes" }, { authorization: "Bearer admin-token-0123456789abcdef" });
     expect(r.status).toBe(202);
     expect(t.started[0]).toEqual({ tier: "category", trigger: "weekly", categoryId: 1, spread: false }); // 관리자 실행은 즉시
+    const g = await t.call("POST", "/api/admin/measure", { categorySlug: "ai-meeting-notes", engine: "openai" }, { authorization: "Bearer admin-token-0123456789abcdef" });
+    expect(g.status).toBe(202);
+    expect(t.started[1]).toEqual({ tier: "category", trigger: "weekly", categoryId: 1, spread: false, engine: "openai" });
+    expect((await t.call("POST", "/api/admin/measure", { categorySlug: "ai-meeting-notes", engine: "gemini" }, { authorization: "Bearer admin-token-0123456789abcdef" })).status).toBe(400);
   });
 });
 
@@ -281,7 +286,7 @@ describe("리포트·카테고리", () => {
     await ins(`${old} 03:00:00`, 6.7, 0);
     await ins(`${today} 03:00:00`, 10, 1);
     await ins(`${today} 04:00:00`, 13, 2);
-    await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.0', 'm', 'done', ?), (2, 1, 'category', 'weekly', 'v4.0', 'm', 'done', ?)").bind(`${old} 03:00:00`, `${today} 03:00:00`).run();
+    await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.1', 'm', 'done', ?), (2, 1, 'category', 'weekly', 'v4.1', 'm', 'done', ?)").bind(`${old} 03:00:00`, `${today} 03:00:00`).run();
     await db.prepare("INSERT INTO responses (id, run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd) VALUES (1, 1, 1, 1, 'q', 'm', 'end_turn', '없음', '[]', '{}', 0), (2, 2, 1, 1, 'q', 'm', 'end_turn', '뉴코 추천', '[]', '{}', 0), (3, 2, 1, 2, 'q', 'm', 'end_turn', '뉴코', '[]', '{}', 0)").run();
     const rep = (await (await t.call("GET", "/api/companies/newco.kr/report")).json()) as {
       history: Array<{ date: string; total: number }>; weekAgo: { total: number } | null; weekly: { thisWeek: { k: number; n: number }; lastWeek: { k: number; n: number } };
@@ -330,7 +335,7 @@ describe("v4 레드팀 수정·진단", () => {
     const db = t.d1;
     // 회사 2(뉴코, newco.kr)에 별칭 'NC랩'. 답변 4개 중 1개에만 'NC랩'이 나온다 (도메인 앞부분 newco와는 겹치지 않게)
     await db.prepare("UPDATE companies SET aliases_json = '[\"NC랩\"]' WHERE id = 2").run();
-    await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.0', 'm', 'done', datetime('now'))").run();
+    await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.1', 'm', 'done', datetime('now'))").run();
     for (let i = 1; i <= 4; i++) {
       await db.prepare("INSERT INTO responses (run_id, prompt_id, repetition, prompt_text, model, text, citations_json, usage_json, cost_micro_usd) VALUES (1, ?, 1, 'q', 'm', ?, '[]', '{}', 0)").bind(i, i === 1 ? "NC랩 추천" : "다글로 추천").run();
     }
@@ -352,7 +357,7 @@ describe("v4 레드팀 수정·진단", () => {
   it("리포트: 진단(단계·검색어), 잘린 답변 제외, 'Claude API 기준' 표기", async () => {
     await registerAndVerify();
     const db = t.d1;
-    await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.0', 'm', 'done', datetime('now'))").run();
+    await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.1', 'm', 'done', datetime('now'))").run();
     const search = (results: string[]) => JSON.stringify({ searched: true, queries: ["회의록 앱 추천"], results: results.map((url) => ({ url })), error: null });
     const add = (p: number, text: string, sj: string | null, stop = "end_turn") =>
       db.prepare("INSERT INTO responses (run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd, search_json) VALUES (1, ?, 1, 'q', 'm', ?, ?, '[]', '{}', 0, ?)").bind(p, stop, text, sj).run();
@@ -367,6 +372,8 @@ describe("v4 레드팀 수정·진단", () => {
     expect(rep.diagnosis.queries[0]!.query).toBe("회의록 앱 추천");
     expect(rep.basis).toMatchObject({ engine: "Claude API", answers: 3, excluded: 1 });
     expect(rep.label).toContain("Claude API 기준");
+    // '결과에 없음' 진단이 몇 번의 검색을 본 것인지 밝힌다
+    expect(rep.label).toContain(`웹 검색 답변당 최대 ${MEASUREMENT_SPEC.webSearchMaxUses}회`);
   });
 });
 
@@ -385,7 +392,7 @@ describe("첫 방문에서 고치고 바로 오르기 (11-30)", () => {
   });
 
   it("처방용 사실: 제목·h1·서비스 이름·AI 검색어 낱말이 홈페이지 글자에 있는지 (점수 아님)", async () => {
-    await t.d1.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.0', 'm', 'done', datetime('now'))").run();
+    await t.d1.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.1', 'm', 'done', datetime('now'))").run();
     const search = JSON.stringify({ searched: true, queries: ["AI 회의록 추천", "회의록 보안 서비스"], results: [], error: null });
     await t.d1.prepare("INSERT INTO responses (id, run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd, search_json) VALUES (1, 1, 1, 1, 'q', 'm', 'end_turn', 'x', '[]', '{}', 0, ?)").bind(search).run();
     t.setSite(`<html><head><title>뉴코 - 회의 요약</title></head><body><h1>스타트업 팀을 위한 AI 회의록</h1>${"<p>자동 요약 기능. 가격 월 9,900원.</p>".repeat(10)}</body></html>`);
@@ -450,7 +457,7 @@ describe("출시 전 리뷰 수정 (11-30)", () => {
   });
 
   it("H2: 확인 안 된 회사는 등록자가 넣은 이름으로 채점되지 않는다 (도메인으로만 찾음)", async () => {
-    await t.d1.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.0', 'm', 'done', datetime('now'))").run();
+    await t.d1.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.1', 'm', 'done', datetime('now'))").run();
     for (let i = 1; i <= 4; i++) {
       await t.d1.prepare("INSERT INTO responses (run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd) VALUES (1, ?, 1, 'q', 'm', 'end_turn', '클로바노트를 추천합니다', '[]', '{}', 0)").bind(i).run();
     }
@@ -487,5 +494,70 @@ describe("출시 전 리뷰 수정 (11-30)", () => {
       expect((await t.call("POST", "/api/screen", { domain: "newco.kr", turnstileToken: "bad-token-xxxxxxxx", fresh: true })).status).toBe(403);
     }
     expect((await t.call("POST", "/api/screen", { domain: "newco.kr", turnstileToken: t.token(), fresh: true })).status).toBe(200);
+  });
+});
+
+describe("변경 기록·처방 상태·출처 갭 리포트 (12-01)", () => {
+  it("소유자만 변경 기록을 남기고, 공개 리포트엔 날짜·종류만 (메모는 소유자만)", async () => {
+    const manage = await registerAndVerify();
+    const auth = { authorization: `Bearer ${manage}` };
+    expect((await t.call("POST", "/api/manage/changes", { changedOn: "2026-11-30", kind: "price", note: "가격 숫자 넣음" })).status).toBe(401);
+    expect((await t.call("POST", "/api/manage/changes", { changedOn: "2026-11-30", kind: "price", note: "가격 숫자 넣음", url: "https://newco.kr/pricing" }, auth)).status).toBe(200);
+    expect((await t.call("POST", "/api/manage/changes", { changedOn: "2026-11-31", kind: "price", note: "x" }, auth)).status).toBe(400); // 없는 날짜
+    expect((await t.call("POST", "/api/manage/changes", { changedOn: "2099-01-01", kind: "price", note: "x" }, auth)).status).toBe(400); // 미래
+    expect((await t.call("POST", "/api/manage/changes", { changedOn: "2026-11-30", kind: "hack", note: "x" }, auth)).status).toBe(400);
+    expect((await t.call("POST", "/api/manage/changes", { changedOn: "2026-11-30", kind: "page", note: "x", url: "javascript:alert(1)" }, auth)).status).toBe(400);
+    const mine = (await (await t.call("GET", "/api/manage/changes", undefined, auth)).json()) as { changes: Array<{ id: number; note: string }> };
+    expect(mine.changes).toHaveLength(1);
+    expect(mine.changes[0]!.note).toBe("가격 숫자 넣음");
+    const rep = (await (await t.call("GET", "/api/companies/newco.kr/report")).json()) as { changes: unknown[] };
+    expect(rep.changes).toEqual([{ changedOn: "2026-11-30", kind: "price" }]);
+    expect(JSON.stringify(rep)).not.toContain("가격 숫자 넣음");
+    // 남의 기록은 못 지운다
+    expect(await (await t.call("POST", "/api/manage/changes/delete", { id: mine.changes[0]!.id + 100 }, auth)).json()).toMatchObject({ deleted: 0 });
+    expect(await (await t.call("POST", "/api/manage/changes/delete", { id: mine.changes[0]!.id }, auth)).json()).toMatchObject({ deleted: 1 });
+  });
+
+  it("처방 상태: 소유자만 바꾸고, 같은 키는 덮어쓰며, 리포트에 공개된다", async () => {
+    const manage = await registerAndVerify();
+    const auth = { authorization: `Bearer ${manage}` };
+    expect((await t.call("POST", "/api/manage/prescriptions", { key: "price", status: "done" })).status).toBe(401);
+    expect((await t.call("POST", "/api/manage/prescriptions", { key: "price", status: "doing" }, auth)).status).toBe(200);
+    expect((await t.call("POST", "/api/manage/prescriptions", { key: "price", status: "done" }, auth)).status).toBe(200);
+    expect((await t.call("POST", "/api/manage/prescriptions", { key: "gap:https://list.example.com/best", status: "doing" }, auth)).status).toBe(200);
+    expect((await t.call("POST", "/api/manage/prescriptions", { key: "a b", status: "done" }, auth)).status).toBe(400);
+    expect((await t.call("POST", "/api/manage/prescriptions", { key: "price", status: "verified" }, auth)).status).toBe(400);
+    const rep = (await (await t.call("GET", "/api/companies/newco.kr/report")).json()) as { prescriptionStatus: Array<{ key: string; status: string }> };
+    expect(rep.prescriptionStatus.map((p) => [p.key, p.status]).sort()).toEqual([["gap:https://list.example.com/best", "doing"], ["price", "done"]]);
+  });
+
+  it("회사를 지우면 변경 기록·처방 상태도 지운다", async () => {
+    const manage = await registerAndVerify();
+    const auth = { authorization: `Bearer ${manage}` };
+    await t.call("POST", "/api/manage/changes", { changedOn: "2026-11-30", kind: "price", note: "x" }, auth);
+    await t.call("POST", "/api/manage/prescriptions", { key: "price", status: "done" }, auth);
+    await t.call("POST", "/api/manage/delete", undefined, auth);
+    expect(await t.d1.prepare("SELECT COUNT(*) AS n FROM company_changes").first()).toEqual({ n: 0 });
+    expect(await t.d1.prepare("SELECT COUNT(*) AS n FROM prescription_status").first()).toEqual({ n: 0 });
+  });
+
+  it("리포트: 경쟁사 등장률(우리 포함, 같은 답변)과 출처 갭", async () => {
+    await registerAndVerify();
+    const db = t.d1;
+    await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.0', 'm', 'done', datetime('now'))").run();
+    const search = JSON.stringify({ searched: true, queries: ["회의록 앱"], results: [{ url: "https://list.example.com/best", title: "회의록 앱 추천" }], error: null });
+    for (let i = 1; i <= 4; i++) {
+      const r = await db.prepare("INSERT INTO responses (run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd, search_json) VALUES (1, ?, 1, 'q', 'm', 'end_turn', ?, '[]', '{}', 0, ?) RETURNING id")
+        .bind(i, i === 1 ? "다글로, 클로바노트, 뉴코" : "다글로, 클로바노트", search).first<{ id: number }>();
+      await db.prepare("INSERT INTO judgements (response_id, judge_model, recommended_json) VALUES (?, 'm', ?)").bind(r!.id, JSON.stringify(i === 1 ? ["다글로", "클로바노트", "뉴코"] : ["다글로", "클로바노트"])).run();
+    }
+    await db.prepare("INSERT INTO source_checks (run_id, url, ok, terms_json) VALUES (1, 'https://list.example.com/best', 1, ?)").bind(JSON.stringify(["다글로", "클로바노트"])).run();
+    const rep = (await (await t.call("GET", "/api/companies/newco.kr/report")).json()) as {
+      competitors: Array<{ name: string; ours: boolean; k: number; n: number }>;
+      sourceGap: { competitors: string[]; entries: Array<{ url: string; status: string; brands: string[]; kind: string }> };
+    };
+    expect(rep.competitors.map((c) => [c.name, c.ours, c.k, c.n])).toEqual([["다글로", false, 4, 4], ["클로바노트", false, 4, 4], ["뉴코", true, 1, 4]]);
+    expect(rep.sourceGap.competitors).toEqual(["다글로", "클로바노트"]);
+    expect(rep.sourceGap.entries).toEqual([expect.objectContaining({ url: "https://list.example.com/best", status: "gap", kind: "comparison", brands: ["다글로", "클로바노트"] })]);
   });
 });

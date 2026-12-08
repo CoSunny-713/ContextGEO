@@ -1,0 +1,94 @@
+{
+  "id": "doppia",
+  "domain": "doppia.ai",
+  "sitePages": [
+    "/ko",
+    "/"
+  ],
+  "name": "doppia",
+  "aliases": [],
+  "brandName": "doppia AI",
+  "blanks": {
+    "분야": "AI 상품 사진 서비스",
+    "대상": "온라인 쇼핑몰 셀러",
+    "일": "상품 사진 촬영"
+  },
+  "override": {
+    "Q10": {
+      "text": "{분야} 쓰면 올린 제품 모양이 바뀌지 않는 곳 있어?",
+      "why": "틀 10번(개인정보·보안)은 이 업종에서 어색하다. 12-01 Claude 앱 답변이 '제품 왜곡' 걱정으로 도구를 설명했다 (https://claude.ai/artifact/M6ADpfiKsbnH8SBb8Jjorb 6장). 업종 공통 걱정이라 doppia에만 유리한 질문은 아니라고 판단 [추론]"
+    }
+  },
+  "extra": [
+    {
+      "id": "X1",
+      "text": "상품을 파는데 광고처럼 사진이 야무지게 나오게 하고 싶은데, 맡기자니 너무 비싸서. 대체 서비스 없나?",
+      "why": "사용자가 12-01 Claude 앱에 실제로 물은 문장. 틀 밖이라 등장률에는 넣지 않고 따로 보여준다"
+    }
+  ],
+  "competitors": [
+    {
+      "name": "Photoroom",
+      "aliases": [
+        "포토룸"
+      ],
+      "domain": "photoroom.com"
+    },
+    {
+      "name": "Flair",
+      "aliases": [
+        "Flair AI"
+      ],
+      "domain": ""
+    },
+    {
+      "name": "Pebblely",
+      "aliases": [],
+      "domain": ""
+    },
+    {
+      "name": "Claid",
+      "aliases": [
+        "Claid.ai"
+      ],
+      "domain": ""
+    },
+    {
+      "name": "Pixelcut",
+      "aliases": [],
+      "domain": ""
+    },
+    {
+      "name": "Botika",
+      "aliases": [],
+      "domain": ""
+    },
+    {
+      "name": "드랩아트",
+      "aliases": [
+        "Draph Art"
+      ],
+      "domain": "draph.art"
+    },
+    {
+      "name": "Mokker",
+      "aliases": [],
+      "domain": ""
+    },
+    {
+      "name": "Presti",
+      "aliases": [],
+      "domain": ""
+    },
+    {
+      "name": "PicWish",
+      "aliases": [],
+      "domain": ""
+    }
+  ],
+  "competitorsSource": "12-01 검토에서 영문 비교 글 5개 + Claude 앱 인용 글 5개에 실제로 나온 이름 (https://claude.ai/artifact/M6ADpfiKsbnH8SBb8Jjorb). 도메인은 그 문서에서 열어 본 것만 적었다. 측정 뒤 답변에서 새로 나온 이름은 손으로 더한다. 한글 표기는 출처에서 본 것(포토룸, 드랩아트)만 넣었다. 'Flair'는 영어 일반 낱말이라 오탐 가능성이 있어 보고서에서 원문으로 확인한다",
+  "toConfirm": [
+    "검색 이름 표기: 'doppia AI'로 물을지, 한글 표기가 따로 있는지",
+    "빈칸 3개 표현 (분야·대상·일)이 실제 고객이 쓰는 말과 맞는지"
+  ]
+}
