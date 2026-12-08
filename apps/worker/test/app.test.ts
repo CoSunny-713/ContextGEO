@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, emailMatchesDomain } from "../src/app";
+import { MEASUREMENT_SPEC } from "@geo/core";
 import type { RunRequest } from "../src/engine";
 import { createFakeD1 } from "./fake-d1";
 import { seedCategory } from "./seed";
@@ -367,6 +368,8 @@ describe("v4 레드팀 수정·진단", () => {
     expect(rep.diagnosis.queries[0]!.query).toBe("회의록 앱 추천");
     expect(rep.basis).toMatchObject({ engine: "Claude API", answers: 3, excluded: 1 });
     expect(rep.label).toContain("Claude API 기준");
+    // '결과에 없음' 진단이 몇 번의 검색을 본 것인지 밝힌다
+    expect(rep.label).toContain(`웹 검색 답변당 최대 ${MEASUREMENT_SPEC.webSearchMaxUses}회`);
   });
 });
 

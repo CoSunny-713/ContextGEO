@@ -14,7 +14,10 @@ export const MEASUREMENT_SPEC = {
   /** [결정] Haiku급 고정. 모델 ID를 바꾸면 방법론 페이지에 날짜와 함께 기록. */
   engine: "claude",
   model: "claude-haiku-5-5",
-  /** Haiku 5.5는 web_search_20260209 지원 목록에 없어 기본형을 쓴다 (claude-api 스킬 문서, 2026-11-03 캐시). */
+  /**
+   * 기본형(직접 호출)을 쓴다. 20260209 이후 버전의 동적 필터링은 검색 결과를 코드 실행 안에서 걸러 모델에 넘기므로,
+   * 우리가 저장하는 "검색 결과에 있었나" 관측의 뜻이 달라진다. 파일럿과 같은 조건 유지 (docs/DECISIONS.md 2026-12-08).
+   */
   webSearchTool: "web_search_20250305",
   webSearchMaxUses: 1,
   /** 파일럿(pilot-2026-11-28)과 동일 조건: 시스템 프롬프트 없음, effort low, 한국 위치 */
