@@ -6,17 +6,24 @@
  * - 카테고리 질문 5 × 4 → 10 × 2 (같은 20응답, 서로 다른 질문이 늘어 실효 표본이 커짐). 일주일에 나눠 실행.
  * - 출력 상한 2,000 → 4,000 (비교형 질문이 잘리던 문제, 파일럿 스크립트와 통일)
  * - 브랜드 질문 3개는 카테고리와 무관하게 회사마다 실행 (진단용)
+ *
+ * v4.1 (2026-12-08, 사용자 결정): 웹 검색 답변당 최대 1회 → 3회.
+ * - 공식 문서상 비교형 질문은 보통 여러 번 검색하고, doppia 파일럿에서 20개 중 8개가 두 번째 검색을 시도했다.
+ *   1회로 자르면 '검색 결과에 없음' 진단이 Claude의 실제 검색보다 좁은 범위만 본다. 질문 문구는 그대로.
  */
-export const SPEC_VERSION = "v4.0" as const;
+export const SPEC_VERSION = "v4.1" as const;
 
 export const MEASUREMENT_SPEC = {
   version: SPEC_VERSION,
   /** [결정] Haiku급 고정. 모델 ID를 바꾸면 방법론 페이지에 날짜와 함께 기록. */
   engine: "claude",
   model: "claude-haiku-5-5",
-  /** Haiku 5.5는 web_search_20260209 지원 목록에 없어 기본형을 쓴다 (claude-api 스킬 문서, 2026-11-03 캐시). */
+  /**
+   * 기본형(직접 호출)을 쓴다. 20260209 이후 버전의 동적 필터링은 검색 결과를 코드 실행 안에서 걸러 모델에 넘기므로,
+   * 우리가 저장하는 "검색 결과에 있었나" 관측의 뜻이 달라진다. 파일럿과 같은 조건 유지 (docs/DECISIONS.md 2026-12-08).
+   */
   webSearchTool: "web_search_20250305",
-  webSearchMaxUses: 1,
+  webSearchMaxUses: 3,
   /** 파일럿(pilot-2026-11-28)과 동일 조건: 시스템 프롬프트 없음, effort low, 한국 위치 */
   effort: "low",
   userLocation: { type: "approximate", country: "KR", timezone: "Asia/Seoul" },
