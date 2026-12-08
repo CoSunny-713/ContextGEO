@@ -54,7 +54,12 @@ describe("stageOf / diagnose (진단)", () => {
   });
   it("잘린 답변·검색 오류는 판단에서 뺀다, 옛 답변은 unknown", () => {
     expect(stageOf({ ...base, truncated: true }, who)).toBe("excluded");
-    expect(stageOf({ ...base, search: { ...base.search!, error: "max_uses_exceeded" } }, who)).toBe("excluded");
+    // 검색 한도 초과: 앞선 검색 결과가 있으면 정상 답변(표본 유지), 결과가 없으면 제외
+    expect(stageOf({ ...base, search: { ...base.search!, error: "max_uses_exceeded" } }, who)).toBe("not_found");
+    expect(stageOf({ ...base, text: "샘플노트 추천", recommended: ["샘플노트"], search: { ...base.search!, error: "max_uses_exceeded" } }, who)).toBe("recommended");
+    expect(stageOf({ ...base, search: { ...base.search!, results: [], error: "max_uses_exceeded" } }, who)).toBe("excluded");
+    // 그 밖의 검색 오류는 결과가 있어도 제외
+    expect(stageOf({ ...base, search: { ...base.search!, error: "unavailable" } }, who)).toBe("excluded");
     expect(stageOf({ ...base, search: null }, who)).toBe("unknown");
   });
   it("묶음: 단계별 수, 검색어 빈도, 가장 많이 막힌 단계", () => {
