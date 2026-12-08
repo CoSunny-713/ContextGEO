@@ -1,4 +1,5 @@
 import {
+  ENGINE_LABELS, EXTRA_ENGINES, isOwnDomain, type EngineId,
   badgeFor, clusteredRate, compareRates, computeScore, diagnose, DOCS_SCORED_IDS, isGenericTerm, isUsable, MEASUREMENT_SPEC, mentions, nextRank, observe, RANKS, rankForScore,
   type ClaimObs, type CompanyIdentity, type GenericContext, type RankId, type SearchTrace, type StoredResponse,
 } from "@geo/core";
@@ -58,7 +59,7 @@ async function categoryResponses(db: D1Database, categoryId: number): Promise<St
 /** 점수와 같은 표본 창 (최근 rollingRuns회, 같은 사양). 화면의 모든 숫자가 이 창 하나를 쓴다. */
 async function categoryWindow(db: D1Database, categoryId: number): Promise<{ runs: number; responses: StoredResponse[] }> {
   const { results: runs } = await db
-    .prepare("SELECT id FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' AND spec_version = ? ORDER BY id DESC LIMIT ?")
+    .prepare("SELECT id FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' AND engine = 'claude' AND spec_version = ? ORDER BY id DESC LIMIT ?")
     .bind(categoryId, MEASUREMENT_SPEC.version, MEASUREMENT_SPEC.rollingRuns)
     .all<{ id: number }>();
   const out: StoredResponse[] = [];
@@ -76,7 +77,7 @@ export async function genericContext(db: D1Database, categoryId: number | null, 
 
 async function brandClaims(db: D1Database, companyId: number): Promise<ClaimObs[] | null> {
   const run = await db
-    .prepare("SELECT id FROM measurement_runs WHERE company_id = ? AND tier = 'brand' AND status = 'done' ORDER BY id DESC LIMIT 1")
+    .prepare("SELECT id FROM measurement_runs WHERE company_id = ? AND tier = 'brand' AND status = 'done' AND engine = 'claude' ORDER BY id DESC LIMIT 1")
     .bind(companyId).first<{ id: number }>();
   if (!run) return null;
   const { results } = await db
@@ -147,7 +148,7 @@ export async function rescoreCategory(db: D1Database, categoryId: number) {
 export async function categoryCitedSnippets(db: D1Database, categoryId: number | null) {
   if (categoryId === null) return null;
   const run = await db
-    .prepare("SELECT id FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' ORDER BY id DESC LIMIT 1")
+    .prepare("SELECT id FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' AND engine = 'claude' ORDER BY id DESC LIMIT 1")
     .bind(categoryId).first<{ id: number }>();
   if (!run) return null;
   const { results } = await db.prepare("SELECT citations_json FROM responses WHERE run_id = ?").bind(run.id).all<{ citations_json: string }>();
@@ -168,7 +169,7 @@ export function provisionalScore(resultsOrPassed: string | number) {
  */
 export async function searchStoredAnswers(db: D1Database, domain: string): Promise<{ checked: number; mentioned: number }> {
   const { results: runs } = await db
-    .prepare("SELECT MAX(id) AS id FROM measurement_runs WHERE tier = 'category' AND status = 'done' GROUP BY category_id")
+    .prepare("SELECT MAX(id) AS id FROM measurement_runs WHERE tier = 'category' AND status = 'done' AND engine = 'claude' GROUP BY category_id")
     .all<{ id: number }>();
   const who = domainIdentity(domain);
   let checked = 0;
@@ -208,7 +209,7 @@ export async function scoreHistory(db: D1Database, companyId: number, nowMs: num
  */
 export async function weeklyMentions(db: D1Database, categoryId: number, who: CompanyIdentity) {
   const { results: runs } = await db
-    .prepare("SELECT id, finished_at FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' AND spec_version = ? ORDER BY id DESC LIMIT 2")
+    .prepare("SELECT id, finished_at FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' AND engine = 'claude' AND spec_version = ? ORDER BY id DESC LIMIT 2")
     .bind(categoryId, MEASUREMENT_SPEC.version).all<{ id: number; finished_at: string }>();
   const weeks: Array<{ date: string; k: number; n: number; low: number; high: number; rate: ReturnType<typeof clusteredRate> }> = [];
   for (const run of runs) {
@@ -234,7 +235,7 @@ export async function categoryDiagnosis(db: D1Database, runId: number, who: Comp
 export async function categoryTopQueries(db: D1Database, categoryId: number | null, limit = 5): Promise<string[]> {
   if (categoryId === null) return [];
   const run = await db
-    .prepare("SELECT id FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' ORDER BY id DESC LIMIT 1")
+    .prepare("SELECT id FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' AND engine = 'claude' ORDER BY id DESC LIMIT 1")
     .bind(categoryId).first<{ id: number }>();
   if (!run) return [];
   const rows = await runResponses(db, run.id);
@@ -254,7 +255,7 @@ export async function scoreWindowSize(db: D1Database, categoryId: number) {
  * 정확도는 총점에 넣지 않는다 (s2).
  */
 export async function brandDiagnosis(db: D1Database, companyId: number, domain: string) {
-  const run = await db.prepare("SELECT id, finished_at FROM measurement_runs WHERE company_id = ? AND tier = 'brand' AND status = 'done' ORDER BY id DESC LIMIT 1")
+  const run = await db.prepare("SELECT id, finished_at FROM measurement_runs WHERE company_id = ? AND tier = 'brand' AND status = 'done' AND engine = 'claude' ORDER BY id DESC LIMIT 1")
     .bind(companyId).first<{ id: number; finished_at: string }>();
   if (!run) return null;
   const { results } = await db
@@ -294,4 +295,45 @@ export async function brandDiagnosis(db: D1Database, companyId: number, domain: 
     answers,
     claims: { correct, wrong, total: correct + wrong, wrongQuotes },
   };
+}
+
+/**
+ * 엔진별 등장 비교: 같은 업종 질문을 엔진마다 가장 최근에 잰 측정 1회씩.
+ * 규칙은 진단과 같다 (같은 회사 식별, 같은 추천 판정, 잘린 답변·검색 오류 제외, 질문 단위 상관 반영 범위).
+ * 점수·직급에는 들어가지 않는다. 순위 숫자 없이 빈도 + 답변 수 + 범위만.
+ */
+export async function engineComparison(db: D1Database, categoryId: number, who: CompanyIdentity) {
+  const engines: EngineId[] = ["claude", ...(Object.keys(EXTRA_ENGINES) as EngineId[])];
+  const out: Array<{
+    engine: EngineId; label: string; model: string; measuredAt: string;
+    mentioned: { k: number; n: number; low: number; high: number };
+    recommended: { k: number; n: number; low: number; high: number };
+    cited: number; inResults: number; traced: number;
+  }> = [];
+  for (const engine of engines) {
+    const run = await db
+      .prepare("SELECT id, finished_at, model FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' AND engine = ? AND spec_version = ? ORDER BY id DESC LIMIT 1")
+      .bind(categoryId, engine, MEASUREMENT_SPEC.version).first<{ id: number; finished_at: string; model: string }>();
+    if (!run) continue;
+    const rows = (await runResponses(db, run.id)).filter(isUsable);
+    const obs = rows.map((r) => ({ r, o: observe(r, who) }));
+    const rate = (pick: (o: ReturnType<typeof observe>) => boolean) => {
+      const x = clusteredRate(obs.map(({ r, o }) => ({ cluster: r.promptId, hit: pick(o) })));
+      return { k: x.k, n: x.n, low: x.interval.low, high: x.interval.high };
+    };
+    const own = (u: string) => isOwnDomain(u, who.domain);
+    const traced = rows.filter((r) => r.search !== null);
+    out.push({
+      engine,
+      label: ENGINE_LABELS[engine],
+      model: run.model,
+      measuredAt: run.finished_at,
+      mentioned: rate((o) => o.mentioned),
+      recommended: rate((o) => o.recommended),
+      cited: rows.filter((r) => r.citationUrls.some(own)).length,
+      inResults: traced.filter((r) => r.search!.results.some((x) => own(x.url))).length,
+      traced: traced.length,
+    });
+  }
+  return out;
 }

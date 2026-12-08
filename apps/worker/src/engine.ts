@@ -1,6 +1,6 @@
-import { fillTemplate, MEASUREMENT_SPEC, revalidateClaims, revalidateRecommendations, type TierId, type TierPlan, type Trigger } from "@geo/core";
+import { EXTRA_ENGINES, extraEngineReserveMicro, fillTemplate, MEASUREMENT_SPEC, PRIMARY_ENGINE, revalidateClaims, type EngineId, revalidateRecommendations, type TierId, type TierPlan, type Trigger } from "@geo/core";
 import type { BudgetPort } from "./budget";
-import { ASK_RESERVE_MICRO, costMicro, JUDGE_RESERVE_MICRO, type LlmClient } from "./llm";
+import { ASK_RESERVE_MICRO, costMicro, JUDGE_RESERVE_MICRO, type Asker, type LlmClient } from "./llm";
 import { categoryCompanyIds, rescoreCompany } from "./scoring";
 import { checkSourceUrl, sourceUrlsForRun } from "./sources";
 
@@ -21,6 +21,11 @@ export interface EngineDeps {
   plan: TierPlan;
   /** 출처 갭용 페이지 읽기. 없으면(테스트 일부) 출처 검사를 건너뛴다. 남의 사이트를 읽을 뿐 AI 호출은 없다 */
   fetcher?: typeof fetch;
+  /**
+   * 주 엔진(Claude) 밖의 측정 엔진. 질문만 이 엔진으로 하고, 판정은 같은 규칙을 지키려고 llm(Claude)이 한다.
+   * 예산도 엔진마다 따로 (충전 크레딧이 따로라서). 없으면 그 엔진 요청은 skipped.
+   */
+  extra?: Partial<Record<Exclude<EngineId, "claude">, { asker: Asker; budget: BudgetPort }>>;
 }
 
 export interface RunRequest {
@@ -35,6 +40,8 @@ export interface RunRequest {
   spread?: boolean;
   /** brand/usecase(회사별) tier에서 필요 */
   companyId?: number;
+  /** 어느 AI로 묻나. 없으면 주 엔진(Claude). 다른 엔진은 점수에 섞지 않고 엔진별 비교로만 쓴다 */
+  engine?: EngineId;
 }
 
 export interface RunOutcome {
@@ -70,6 +77,16 @@ export async function runTier(deps: EngineDeps, step: StepLike, req: RunRequest)
   }
   if (!tier.sharedAcrossCategory && req.companyId === undefined) throw new Error(`tier ${req.tier} needs companyId`);
   if (!tier.categoryIndependent && req.categoryId === null) throw new Error(`tier ${req.tier} needs categoryId`);
+  const engine: EngineId = req.engine ?? PRIMARY_ENGINE;
+  const extraSpec = engine === PRIMARY_ENGINE ? null : EXTRA_ENGINES[engine];
+  const extra = engine === PRIMARY_ENGINE ? null : deps.extra?.[engine];
+  if (extraSpec) {
+    if (!(extraSpec.tiers as readonly string[]).includes(req.tier)) return { runId: null, status: "skipped", responses: 0, costMicro: 0, reason: "tier_not_for_engine" };
+    if (!extra) return { runId: null, status: "skipped", responses: 0, costMicro: 0, reason: "engine_not_configured" };
+  }
+  const asker: Asker = extra?.asker ?? deps.llm;
+  const askBudget: BudgetPort = extra?.budget ?? deps.budget;
+  const askReserve = extraSpec ? extraEngineReserveMicro(extraSpec) : Math.ceil(ASK_RESERVE_MICRO);
 
   const ctx = await step.do("load-context", async () => {
     const cat = req.categoryId === null ? null
@@ -93,8 +110,8 @@ export async function runTier(deps: EngineDeps, step: StepLike, req: RunRequest)
 
   const runId = await step.do("create-run", async () => {
     const row = await deps.db
-      .prepare("INSERT INTO measurement_runs (category_id, company_id, tier, trigger, spec_version, model, status) VALUES (?, ?, ?, ?, ?, ?, 'running') RETURNING id")
-      .bind(req.categoryId, req.companyId ?? null, req.tier, req.trigger, MEASUREMENT_SPEC.version, MEASUREMENT_SPEC.model)
+      .prepare("INSERT INTO measurement_runs (category_id, company_id, tier, trigger, spec_version, model, engine, engine_version, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running') RETURNING id")
+      .bind(req.categoryId, req.companyId ?? null, req.tier, req.trigger, MEASUREMENT_SPEC.version, extraSpec?.model ?? MEASUREMENT_SPEC.model, engine, extraSpec?.version ?? null)
       .first<{ id: number }>();
     return row!.id;
   });
@@ -112,17 +129,17 @@ export async function runTier(deps: EngineDeps, step: StepLike, req: RunRequest)
     const existing = await deps.db.prepare("SELECT id, cost_micro_usd FROM responses WHERE run_id = ? AND prompt_id = ? AND repetition = ?")
       .bind(runId, p.id, rep).first<{ id: number; cost_micro_usd: number }>();
     if (existing) return { responseId: existing.id, costMicro: existing.cost_micro_usd };
-    const resv = await deps.budget.reserve(Math.ceil(ASK_RESERVE_MICRO), pool);
+    const resv = await askBudget.reserve(askReserve, pool);
     if (!resv.ok) return { blocked: true as const, reason: resv.reason };
     let answer;
     try {
-      answer = await deps.llm.ask(p.text);
+      answer = await asker.ask(p.text);
     } catch (e) {
-      await deps.budget.release(resv.id);
+      await askBudget.release(resv.id);
       throw e; // step 재시도
     }
-    const c = costMicro(answer.usage);
-    await deps.budget.settle(resv.id, c);
+    const c = answer.costMicro ?? costMicro(answer.usage);
+    await askBudget.settle(resv.id, c);
     const row = await deps.db
       .prepare(`INSERT INTO responses (run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd, search_json)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
@@ -168,6 +185,8 @@ export async function runTier(deps: EngineDeps, step: StepLike, req: RunRequest)
   await step.do("finish-run", async () => {
     await deps.db.prepare("UPDATE measurement_runs SET status = 'done', cost_micro_usd = ?, finished_at = datetime('now') WHERE id = ?").bind(cost, runId).run();
   });
+  // 다른 엔진은 점수·출처 갭에 쓰지 않는다 (엔진별 비교 화면에서 바로 계산). 다시 채점할 것이 없다
+  if (extraSpec) return { runId, status: "done", responses: responseIds.length, costMicro: cost };
   // 회사 하나 = step 하나. 업종 회사 전부를 한 step에서 다시 채점하면 무료 플랜 step당 CPU 10ms를 넘을 수 있다 (리뷰 H4, 11-30)
   if (tier.sharedAcrossCategory) {
     const ids = await step.do("rescore:list", async () => categoryCompanyIds(deps.db, req.categoryId!));

@@ -111,3 +111,24 @@ Claude 웹 검색 공식 문서 확인 (https://platform.claude.com/docs/en/agen
 - 비용 [계산·가정]: 답변 1개 예약액 ≈ $0.017 → ≈ $0.037 (검색 3회 × $0.01 + 입력 50K + 출력 4,000 상한). 검색을 3번 다 쓰는 최악의 경우 업종 하나 주간 20답변 ≈ 월 $2.7 (이전 ≈ $1.0). 실제는 검색 횟수 분포에 달림: 파일럿에서 두 번째 검색 시도는 20개 중 8개였고 세 번째 이상은 1회 한도라 관측 못 함 [미확인]. 하루 $1·월 $9 상한은 그대로 → 최악이면 한 달에 업종 약 3개까지. `cost.ts`의 `usdPerCall`은 호출하는 쪽 가정값이라 그대로 두고, 첫 v4.1 실측 usage로 교체한다.
 - doppia 기준선(2026-12-08)은 v4.0(검색 1회)이라 v4.1 결과와 바로 비교하지 않는다. 고치기 전에 파일럿을 검색 3회로 다시 재서 새 기준선으로 쓴다 (`pilot/doppia/README.md` 전후 비교 규칙 1).
 
+
+## 2026-12-08 두 번째 엔진: ChatGPT API (Gemini는 보류)
+- 요청 (사용자): "충전해놓은 거 활용 + Gemini를 두 번째 엔진으로 먼저". 근거: doppia가 Claude API 0/20인데 사용자는 ChatGPT에서 보인다고 함 → 엔진 하나만 보면 진단이 틀릴 수 있음.
+- **Gemini를 넣지 않은 이유** (Gemini API 추가 약관 https://ai.google.dev/gemini-api/terms, 2026-03-23 시행, 2026-12-08 열람):
+  - Grounding with Google Search 결과(Grounded Results)는 "the end user who submitted the prompt"에게 Search Suggestions와 함께만 보여줄 수 있다.
+  - Grounded Results·Search Suggestions를 "cache, frame, syndicate, resell, analyze, train on, or otherwise learn from" 할 수 없다.
+  - 우리 서비스는 검색 기반 답변을 세고(분석) 질문하지 않은 창업자에게 보여준다 → 정면으로 걸린다 [추론, 법률 판단 아님]. 같은 용도의 개발자가 이 조항 때문에 검색을 껐다는 포럼 글(https://discuss.ai.google.dev/t/grounding-with-google-search-for-a-paid-brand-monitoring-saas-permitted-or-is-there-a-license/199077, 2026-11-08)이 있고, 답변은 법률 판단을 거절했다.
+  - 무료 등급 (가격표 https://ai.google.dev/gemini-api/docs/pricing): 검색 grounding 무료는 gemini-2.5-flash / 2.5-flash-lite만 (하루 500회 공유). Gemini 3 계열 무료 등급은 grounding "Not available". 무료 등급 입력은 Google 제품 개선과 사람 검토에 쓰인다.
+  - 결정 대기: 사용자 결정 카드 (ChatGPT 먼저 / 검색 없는 Gemini 참고 지표 / 위험 알고 Gemini 검색).
+- **ChatGPT API** (OpenAI Responses API + `web_search`, https://developers.openai.com/api/docs/guides/tools-web-search, 2026-12-08 열람):
+  - 문서상 조건: 웹 결과를 보여줄 때 인라인 인용을 눈에 띄는 클릭 가능한 링크로 → 결과 화면은 엔진별 숫자만 보여주고 ChatGPT 답변 원문은 아직 안 보여준다. 원문을 보여줄 때는 인용 링크를 같이 (AnswerText와 같은 방식).
+  - 분석 금지 조항은 이 문서에서 못 봤다. 이용약관 전체는 다시 읽지 않음 [미확인].
+  - 검색 결과 목록: `include: ["web_search_call.action.sources"]` (모델이 본 URL 전체). 검색 횟수 상한은 문서에 없음 → `max_tool_calls: 3`을 보낸다. 이 파라미터는 응답 객체에 필드가 있는 것만 확인, 설명은 못 읽음 [미확인] → 파일럿 `--smoke`로 확인.
+  - 모델 `gpt-6-luna`, 단가 입력 $0.05/M·캐시 $0.005/M·출력 $0.25/M, 검색 $10/1k: 2026-11-29 가격표 열람값(pilot_openai.mjs). 웹 검색 지원 여부 [미확인].
+- 설계 [제안]:
+  - 질문 문구·반복(10×2)·출력 상한·검색 상한(3)·한국 위치는 Claude와 같다. 판정(추천 추출)은 Claude가 같은 규칙으로 한다 (엔진마다 판정기가 다르면 비교가 안 됨).
+  - 점수·직급·진단·처방·출처 갭은 Claude 측정만 (`measurement_runs.engine = 'claude'`, migration 0008). ChatGPT는 결과 화면 "다른 AI에도 같은 질문을 했어요" 표에 빈도·답변 수·범위만. 순위 숫자 없음.
+  - 엔진 설정은 `packages/core/src/engines.ts` (자체 버전 `openai-1`). Claude 측정 사양(spec.ts)은 그대로라 SPEC_VERSION 유지.
+  - 업종 질문만, 격주 자동 (`everyWeeks: 2`). 이름 질문·정확도는 Claude만.
+  - 예산은 따로: Budget DO 안에 엔진별 장부(Claude는 기존 키 그대로). 기본 하루 $0.5·월 $2. 업종 1개 20답변 최악 ≈ $0.67 (예약 $0.0335/답변) → 충전 $5로 격주 업종 1개 약 3~4달 [계산·가정]. 판정 비용은 Claude 예산.
+  - 키: Worker Secret `GEO_OPENAI_KEY` (없으면 ChatGPT 측정 안 함). 파일럿도 `GEO_OPENAI_KEY`.

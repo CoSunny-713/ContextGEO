@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { brandRates, categoryInsights, compareTotals, DEFAULT_TIER_PLAN, detectCompetitors, isGenericTerm, isUsable, MEASUREMENT_SPEC, nameIdentity, RANKS, displayTitle, observe, pointsToPromotion, type InsightInput, type RankId } from "@geo/core";
+import { brandRates, categoryInsights, isEngineId, compareTotals, DEFAULT_TIER_PLAN, detectCompetitors, isGenericTerm, isUsable, MEASUREMENT_SPEC, nameIdentity, RANKS, displayTitle, observe, pointsToPromotion, type InsightInput, type RankId } from "@geo/core";
 import { randomToken, saltedHash, sha256Hex } from "./crypto";
 import type { Env } from "./env";
 import { normalizeDomainInput } from "./fetcher";
@@ -8,7 +8,7 @@ import { injectMeta, reportMeta } from "./og";
 import { MailNotConfigured, type MailSender } from "./mail";
 import { hitRateLimit, RATE_RULES, siteKey } from "./ratelimit";
 import { runScreening } from "./screening";
-import { brandDiagnosis, categoryCitedSnippets, categoryDiagnosis, categoryTopQueries, scoreWindowSize, genericContext, identityOf, provisionalScore, rescoreCategory, rescoreCompany, scoreHistory, scoredDocsPassed, searchStoredAnswers, toStored, weeklyMentions } from "./scoring";
+import { brandDiagnosis, categoryCitedSnippets, engineComparison, categoryDiagnosis, categoryTopQueries, scoreWindowSize, genericContext, identityOf, provisionalScore, rescoreCategory, rescoreCompany, scoreHistory, scoredDocsPassed, searchStoredAnswers, toStored, weeklyMentions } from "./scoring";
 import { verifyTurnstile } from "./turnstile";
 import { siteHasToken, VERIFY_FILE_PATH, VERIFY_META_NAME } from "./siteverify";
 import { sourceGapForCompany } from "./sources";
@@ -128,7 +128,7 @@ export function emailMatchesDomain(email: string, domain: string): boolean {
  */
 async function identityProblem(db: D1Database, categoryId: number | null, name: string, aliases: string[]): Promise<string | null> {
   const run = categoryId === null ? null : await db
-    .prepare("SELECT id FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' ORDER BY id DESC LIMIT 1")
+    .prepare("SELECT id FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' AND engine = 'claude' ORDER BY id DESC LIMIT 1")
     .bind(categoryId).first<{ id: number }>();
   const answers = run ? (await db.prepare("SELECT text FROM responses WHERE run_id = ?").bind(run.id).all<{ text: string }>()).results.map((r) => r.text) : [];
   const ctx = await genericContext(db, categoryId, answers);
@@ -551,7 +551,7 @@ export function createApp(deps: AppDeps) {
     }
     const cat = co.category_id === null ? null : await c.env.DB.prepare("SELECT slug, name FROM categories WHERE id = ?").bind(co.category_id).first<{ slug: string; name: string }>();
     const run = co.category_id === null ? null : await c.env.DB
-      .prepare("SELECT id, finished_at, model FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' ORDER BY id DESC LIMIT 1")
+      .prepare("SELECT id, finished_at, model FROM measurement_runs WHERE category_id = ? AND tier = 'category' AND status = 'done' AND engine = 'claude' ORDER BY id DESC LIMIT 1")
       .bind(co.category_id).first<{ id: number; finished_at: string; model: string }>();
     type Row = { prompt_id: number; prompt_text: string; repetition: number; text: string; citations_json: string; search_json: string | null; stop_reason: string | null; recommended_json: string | null };
     const rows: Row[] = run ? (await c.env.DB
@@ -637,6 +637,8 @@ export function createApp(deps: AppDeps) {
       // 총점 변화가 오차를 넘을 때만 "올랐어요/내렸어요" (레드팀 2-2)
       scoreChange: s && hist.weekAgo ? compareTotals({ total: s.total, low: s.ci_low, high: s.ci_high }, { total: hist.weekAgo.total, low: hist.weekAgo.low, high: hist.weekAgo.high }) : null,
       weekly: co.category_id === null ? null : await weeklyMentions(c.env.DB, co.category_id, who),
+      // 같은 질문을 다른 AI(API)로도 잰 결과. 점수에는 넣지 않는다
+      engines: co.category_id === null ? [] : await engineComparison(c.env.DB, co.category_id, who),
       ladder: { brand, usecaseEnabled: DEFAULT_TIER_PLAN.tiers.usecase.enabled },
       answers: answers.slice(0, 20),
       screening: screening ? JSON.parse(screening.results_json) : null,
@@ -696,11 +698,12 @@ export function createApp(deps: AppDeps) {
     await next();
   });
   app.post("/api/admin/measure", async (c) => {
-    const body = (await jsonBody(c)) as { categorySlug?: unknown } | null;
+    const body = (await jsonBody(c)) as { categorySlug?: unknown; engine?: unknown } | null;
     if (typeof body?.categorySlug !== "string") return c.json({ error: "invalid_input" }, 400);
+    if (body.engine !== undefined && !isEngineId(body.engine)) return c.json({ error: "invalid_input" }, 400);
     const cat = await c.env.DB.prepare("SELECT id FROM categories WHERE slug = ?").bind(body.categorySlug).first<{ id: number }>();
     if (!cat) return c.json({ error: "unknown_category" }, 404);
-    const id = await deps.startMeasurement(c.env, { tier: "category", trigger: "weekly", categoryId: cat.id, spread: false });
+    const id = await deps.startMeasurement(c.env, { tier: "category", trigger: "weekly", categoryId: cat.id, spread: false, ...(body.engine ? { engine: body.engine } : {}) });
     return c.json({ id }, 202);
   });
   /** 점수만 다시 계산 (채점 설정 변경 후 등). AI 호출 0 */

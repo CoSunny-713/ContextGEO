@@ -211,6 +211,10 @@ describe("관리자", () => {
     const r = await t.call("POST", "/api/admin/measure", { categorySlug: "ai-meeting-notes" }, { authorization: "Bearer admin-token-0123456789abcdef" });
     expect(r.status).toBe(202);
     expect(t.started[0]).toEqual({ tier: "category", trigger: "weekly", categoryId: 1, spread: false }); // 관리자 실행은 즉시
+    const g = await t.call("POST", "/api/admin/measure", { categorySlug: "ai-meeting-notes", engine: "openai" }, { authorization: "Bearer admin-token-0123456789abcdef" });
+    expect(g.status).toBe(202);
+    expect(t.started[1]).toEqual({ tier: "category", trigger: "weekly", categoryId: 1, spread: false, engine: "openai" });
+    expect((await t.call("POST", "/api/admin/measure", { categorySlug: "ai-meeting-notes", engine: "gemini" }, { authorization: "Bearer admin-token-0123456789abcdef" })).status).toBe(400);
   });
 });
 

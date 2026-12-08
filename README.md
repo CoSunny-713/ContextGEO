@@ -16,6 +16,7 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ## 배포 전 사람이 할 일
 1. `wrangler d1 create context-geo` → `apps/worker/wrangler.jsonc`의 `database_id` 교체 → `wrangler d1 migrations apply context-geo --remote`
 2. Secrets: `wrangler secret put GEO_CLAUDE_KEY` (Console의 GEO 전용 워크스페이스 키, 지출 한도 $10, auto-reload 끔), `TURNSTILE_SECRET`, `ADMIN_TOKEN`, `HASH_SALT`
+   - 선택: `wrangler secret put GEO_OPENAI_KEY` (OpenAI 충전 크레딧 키, Auto recharge 끔). 있으면 격주로 같은 업종 질문을 ChatGPT API로도 재서 결과 화면 '다른 AI' 표에 보여준다. 점수에는 안 들어감. 예산은 `OPENAI_DAILY_CAP_USD`/`OPENAI_MONTHLY_CAP_USD`(기본 $0.5/$2)로 따로.
 3. 카테고리·질문 승인 후 `seeds/`의 SQL 적용
 
 API 키는 Claude Code나 로컬 셸 환경 변수에 넣지 않는다.
