@@ -305,6 +305,7 @@ const md = `${L.join("\n")}\n`;
 const tag = spec.engine === "openai" ? `${site.id}_openai` : site.id; // 엔진이 다르면 파일을 따로 (같은 날 Claude 보고서를 덮지 않게)
 const outMd = `report_${tag}_${today}.md`;
 const outJson = `baseline_${tag}_${today}.json`;
+fs.writeFileSync(outMd, md);
 fs.writeFileSync(outJson, JSON.stringify({
   site: site.id, date: today, spec, templates: done[0]?.templates ?? null, answers: done.length, failed,
   discovery: { k: discovery.k, n: discovery.n, deff: discovery.deff, interval: discovery.interval },

@@ -6,7 +6,7 @@ import { pctRange } from "../lib/progress";
  * 같은 질문을 다른 AI(API)로도 물어본 결과. 점수에는 들어가지 않는다.
  * 순위 숫자 없이 "몇 개 중 몇 개" + 범위 + 측정일만 (절대 규칙 7).
  */
-export function EngineCompare({ engines, who }: { engines: EngineRate[]; who: string }) {
+export function EngineCompare({ engines, who, searchMax }: { engines: EngineRate[]; who: string; searchMax?: number | null }) {
   if (engines.length < 2) return null;
   const zeroHere = engines.find((e) => e.engine === "claude" && e.mentioned.k === 0);
   const seenElsewhere = engines.filter((e) => e.engine !== "claude" && e.mentioned.k > 0);
@@ -32,7 +32,7 @@ export function EngineCompare({ engines, who }: { engines: EngineRate[]; who: st
           ))}
         </tbody>
       </table>
-      <p className="small" style={{ margin: 0 }}>질문 문구와 판정 규칙은 같고, 각 AI가 웹 검색을 답변당 최대 {MEASUREMENT_SPEC.webSearchMaxUses}번까지 해요. 앱에서 직접 물을 때와는 다를 수 있어요. 직급 점수는 Claude 답변으로만 매겨요.</p>
+      <p className="small" style={{ margin: 0 }}>질문 문구와 판정 규칙은 같고, 각 AI가 웹 검색을 답변당 최대 {searchMax ?? MEASUREMENT_SPEC.webSearchMaxUses}번까지 해요. 앱에서 직접 물을 때와는 다를 수 있어요. 직급 점수는 Claude 답변으로만 매겨요.</p>
     </div>
   );
 }

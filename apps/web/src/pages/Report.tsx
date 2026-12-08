@@ -18,6 +18,8 @@ import { CHANGE_LABEL, pctRange } from "../lib/progress";
 import { revealStore } from "../lib/reveal";
 import { RANK_ORDER, viewOf } from "../lib/view";
 import { Link } from "../router";
+import { DEMO, demoView } from "../demo";
+import { DemoNotes } from "../demo/DemoNotes";
 
 /**
  * 결과 화면 (예상도 "직급 공개" + "재방문: 이번 주 직급").
@@ -88,7 +90,9 @@ export function Report({ domain }: { domain: string }) {
   const { steps, focus } = ladderSteps(data);
   const returning = !reveal && data.registered && !!s;
   const latestRuns = (data.prompts ?? []).flatMap((p) => p.runs);
-  const ourReco = latestRuns.filter((r) => r.recommended).length;
+  // 추천 판정을 안 돌린 결과(파일럿 미리보기)면 "이름이 나온 답변 수"로 같은 기준끼리 센다
+  const byMention = data.insights?.countBasis === "mentioned";
+  const ourReco = latestRuns.filter((r) => (byMention ? r.mentioned : r.recommended)).length;
   const history = data.history ?? [];
   const initial = initialOf(who);
 
@@ -130,6 +134,7 @@ export function Report({ domain }: { domain: string }) {
       {waitingBrand && <BrandWaiting gaveUp={polls >= 36} />}
       <SourceGapSection r={data} ownerToken={owner} onChanged={reload} />
       <Prescriptions rx={prescribe(data)} domain={domain} ownerToken={owner} onRechecked={reload} report={data} />
+      {DEMO && <DemoNotes />}
       {!data.verified && !owner && <InlineVerify domain={domain} category={data.category?.slug ?? null} onVerified={reload} />}
 
       <div className="panel">
@@ -179,8 +184,8 @@ export function Report({ domain }: { domain: string }) {
         <h2 className="t2" id="who-appeared">이 질문들에서 누가 나왔나</h2>
         {ins && s && (
           <div className="stack-sm">
-            <b>AI가 이 질문들에 추천한 곳</b>
-            <span className="small">이번 주 답변 {ins.judged}개 중 추천 목록에 든 횟수. 순위가 아니에요.</span>
+            <b>{byMention ? "AI 답변에 이름이 나온 곳" : "AI가 이 질문들에 추천한 곳"}</b>
+            <span className="small">{byMention ? `답변 ${ins.total}개 중 이름이 나온 답변 수. 추천 목록 판정은 아직 안 돌렸어요. 순위가 아니에요.` : `이번 주 답변 ${ins.judged}개 중 추천 목록에 든 횟수. 순위가 아니에요.`}</span>
             <ul className="bars">
               {[...ins.alsoRecommended.map((x) => ({ ...x, us: false })), { name: who, count: ourReco, us: true }]
                 .sort((a, b) => b.count - a.count)
@@ -188,7 +193,7 @@ export function Report({ domain }: { domain: string }) {
                   <li key={`${x.us}-${x.name}`} className={x.us ? "us" : undefined}>
                     <span>{x.name}{x.us && " (우리)"}</span>
                     <span className="bv">{x.count}번</span>
-                    <i style={{ width: `${ins.judged ? (x.count / ins.judged) * 100 : 0}%` }} aria-hidden="true" />
+                    <i style={{ width: `${(byMention ? ins.total : ins.judged) ? (x.count / (byMention ? ins.total : ins.judged)) * 100 : 0}%` }} aria-hidden="true" />
                   </li>
                 ))}
             </ul>
@@ -210,10 +215,10 @@ export function Report({ domain }: { domain: string }) {
                 ))}
               </tbody>
             </table>
-            <p className="small">경쟁사는 이번 주 추천 목록에 2번 이상 나온 곳이에요. 범위는 같은 질문을 반복한 답변끼리 비슷한 정도까지 넣어 넓게 잡았어요. 모두 같이 오르내리면 우리가 고친 효과가 아니라 AI 쪽 변화로 봐요.</p>
+            <p className="small">{byMention ? "경쟁사는 사람이 정한 목록이에요 (비교 글에 실제로 나온 이름)." : "경쟁사는 이번 주 추천 목록에 2번 이상 나온 곳이에요."} 범위는 같은 질문을 반복한 답변끼리 비슷한 정도까지 넣어 넓게 잡았어요. 모두 같이 오르내리면 우리가 고친 효과가 아니라 AI 쪽 변화로 봐요.</p>
           </details>
         )}
-        <EngineCompare engines={data.engines ?? []} who={who} />
+        <EngineCompare engines={data.engines ?? []} who={who} searchMax={DEMO ? demoView.get()?.run.searchMax ?? null : undefined} />
         {ins && ins.citedSites.length > 0 && (
           <div className="stack-sm">
             <b>AI가 답하면서 읽은 사이트</b>

@@ -1,4 +1,5 @@
 /** API 타입과 호출. 서버와 같은 도메인(/api)이라 CORS 없음. */
+import { DEMO, demoReport, demoScreen } from "./demo";
 export type CheckStatus = "pass" | "fail" | "unknown";
 export type CheckId = "robots_ai_bots" | "indexable" | "text_basics" | "numbers" | "sources" | "listed_on_cited_sites";
 export interface Check { id: CheckId; status: CheckStatus; detail: string }
@@ -57,6 +58,8 @@ export interface Insights {
   citedSites: { host: string; count: number; ours: boolean }[];
   withCitations: number;
   quote: { prompt: string; sentence: string } | null;
+  /** alsoRecommended를 무엇으로 셌나. "mentioned" = 추천 판정 없이 이름이 나온 답변 수 (파일럿 결과 미리보기) */
+  countBasis?: "recommended" | "mentioned";
 }
 export interface Answer { prompt: string; repetition: number; text: string; citations: { url: string; title?: string }[]; mentioned: boolean; recommended: boolean; usable?: boolean; queries?: string[] }
 export type SourceKind = "competitor" | "directory" | "community" | "blog" | "comparison" | "article";
@@ -130,7 +133,18 @@ async function call<T>(method: string, path: string, body?: unknown, token?: str
   return data as T;
 }
 
-export const api = {
+/** 미리보기 빌드: 결과 읽기는 실측 파일에서, 쓰기는 하지 않는다 */
+async function demoCall<T>(f: () => Promise<T>): Promise<T> {
+  try {
+    return await f();
+  } catch (e) {
+    const code = (e as { demo?: string }).demo ?? "demo_readonly";
+    throw new ApiError(code === "not_found" ? 404 : 400, code);
+  }
+}
+const readonly = () => Promise.reject(new ApiError(400, "demo_readonly"));
+
+const liveApi = {
   categories: () => call<{ categories: { slug: string; name: string }[] }>("GET", "/api/categories"),
   screen: (domain: string, turnstileToken: string, fresh = false) => call<Screening>("POST", "/api/screen", { domain, turnstileToken, ...(fresh ? { fresh: true } : {}) }),
   mailPref: (t: string, weekly: boolean) => call<{ ok: boolean; weekly: boolean; hasEmail: boolean }>("POST", "/api/manage/mail", { weekly }, t),
@@ -151,6 +165,15 @@ export const api = {
   setRxStatus: (t: string, key: string, status: RxStatus) => call<{ ok: boolean }>("POST", "/api/manage/prescriptions", { key, status }, t),
   deleteAll: (t: string) => call<{ deleted: boolean }>("POST", "/api/manage/delete", undefined, t),
 };
+
+export const api: typeof liveApi = DEMO
+  ? {
+      ...(Object.fromEntries(Object.keys(liveApi).map((k) => [k, readonly])) as unknown as typeof liveApi),
+      report: (domain: string) => demoCall(() => demoReport(domain)),
+      screen: (domain: string) => demoCall(() => demoScreen(domain)),
+      categories: async () => ({ categories: [] }),
+    }
+  : liveApi;
 
 /** 오류 코드 → 사람이 읽는 문장 */
 export function explainError(e: unknown): string {
@@ -177,6 +200,8 @@ export function explainError(e: unknown): string {
     invalid_date: "날짜를 확인해 주세요. 오늘 이후 날짜는 넣을 수 없어요.",
     too_many: "기록이 너무 많아요. 오래된 기록을 지운 뒤 다시 해 주세요.",
     generic_alias: "흔히 쓰는 말이 별칭에 있어요. 다른 회사 답변까지 우리로 잡히게 되니 빼 주세요.",
+    demo_readonly: "미리보기라 실제로 저장하거나 다시 읽지 않아요. 서비스가 열리면 이 버튼이 바로 동작해요.",
+    demo_other_domain: "이 미리보기는 한 회사 전용이에요. 미리 채워 둔 주소로 봐 주세요.",
   };
   return m[e.code] ?? "처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { DEMO } from "../demo";
 
 /**
  * Cloudflare Turnstile 위젯. 사이트 키(VITE_TURNSTILE_SITE_KEY)가 없으면 안내만 보여준다 (H5 대기).
@@ -28,7 +29,10 @@ function loadScript(): Promise<void> {
 export function Turnstile({ onToken, resetKey, theme = "light" }: { onToken: (t: string) => void; resetKey?: number; theme?: "light" | "dark" }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!SITE_KEY || !ref.current) return;
+    if (DEMO) onToken("demo"); // 미리보기는 서버에 아무것도 보내지 않아 봇 확인이 필요 없다
+  }, [onToken, resetKey]);
+  useEffect(() => {
+    if (DEMO || !SITE_KEY || !ref.current) return;
     let id: string | undefined;
     let alive = true;
     loadScript().then(() => {
@@ -40,6 +44,7 @@ export function Turnstile({ onToken, resetKey, theme = "light" }: { onToken: (t:
       if (id && window.turnstile) window.turnstile.remove(id);
     };
   }, [onToken, resetKey, theme]);
+  if (DEMO) return null;
   if (!SITE_KEY) return <p className="notice">봇 확인(Turnstile) 준비 중이에요. 사이트 키를 등록하면 이 자리에 확인 상자가 나와요.</p>;
   return <div ref={ref} style={{ minHeight: 65 }} />;
 }

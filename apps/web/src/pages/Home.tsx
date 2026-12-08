@@ -3,6 +3,8 @@ import { api, explainError, type Screening } from "../api";
 import { Breakable, Character, initialOf } from "../components/Character";
 import { Turnstile } from "../components/Turnstile";
 import { openingSeen, pickOpening, type Opening } from "../lib/openings";
+import { DEMO, demoOpening } from "../demo";
+import { DemoBar } from "../demo/DemoBar";
 import { revealStore } from "../lib/reveal";
 import { Link, navigate } from "../router";
 
@@ -14,9 +16,11 @@ import { Link, navigate } from "../router";
 const reduced = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 export function Home() {
-  const [opening] = useState<Opening>(() => pickOpening(window.location.search));
+  // 미리보기: 지어낸 이름 대신 실제 측정 질문과 실제로 가장 많이 나온 이름. 매번 처음부터 재생
+  const [demo] = useState(() => (DEMO ? demoOpening() : null));
+  const [opening] = useState<Opening>(() => (demo ? { slug: "demo", question: demo.question, names: demo.names } : pickOpening(window.location.search)));
   const Q = opening.question;
-  const skipScene = openingSeen.get() || reduced();
+  const skipScene = (!demo && openingSeen.get()) || reduced();
   const [n, setN] = useState(skipScene ? Q.length : 0);
   const [k, setK] = useState(skipScene ? 4 : 0);
   const timer = useRef<number | undefined>(undefined);
@@ -53,7 +57,7 @@ export function Home() {
   };
 
   // 입력·판정
-  const [domain, setDomain] = useState("");
+  const [domain, setDomain] = useState(DEMO ? DEMO.site.domain : "");
   const [token, setToken] = useState("");
   const [resetKey, setResetKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -81,16 +85,17 @@ export function Home() {
 
   return (
     <div className="night">
+      <DemoBar dark />
       <div className="wrap">
         <header>
           <span className="logo">Context GEO</span>
           {k < 4 ? <button type="button" className="skip" onClick={skip}>건너뛰기</button> : <button type="button" className="ghost" onClick={play}>다시 보기</button>}
         </header>
         <div className="scene">
-          <div className="lbl">누가 AI한테 물었어요</div>
+          <div className="lbl">{demo ? "AI한테 이렇게 물었어요" : "누가 AI한테 물었어요"}</div>
           <div className="q" aria-live="off">{Q.slice(0, n)}{k < 4 && <span className="caret" aria-hidden="true" />}</div>
           <div className="answers">
-            {k >= 1 && <div className="lbl">AI의 대답</div>}
+            {k >= 1 && <div className="lbl">{demo ? "답변에 가장 자주 나온 이름" : "AI의 대답"}</div>}
             {opening.names.map((name, i) => (k >= i + 1 ? <div className="name" key={name}>{name}</div> : null))}
           </div>
           {k >= 4 && (
@@ -105,7 +110,7 @@ export function Home() {
           )}
         </div>
         <div className="foot">
-          <span>화면 속 회사는 지어낸 예시예요 · Claude API로 측정</span>
+          <span>{demo ? demo.caption : "화면 속 회사는 지어낸 예시예요 · Claude API로 측정"}</span>
           <Link to="/method">측정 방법</Link>
           <Link to="/privacy">개인정보 처리방침</Link>
         </div>
@@ -136,6 +141,7 @@ function Judging({ domain, result }: { domain: string; result: Screening | null 
   };
   return (
     <div className="sheet">
+      <DemoBar />
       <header className="masthead"><Link to="/" className="logo">Context GEO</Link></header>
       <main>
         <div className="card-box">

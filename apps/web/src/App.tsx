@@ -6,6 +6,8 @@ import { Manage } from "./pages/Manage";
 import { Method } from "./pages/Method";
 import { Privacy } from "./pages/Privacy";
 import { Link, usePath } from "./router";
+import { DEMO } from "./demo";
+import { DemoBar, useDemoIndex } from "./demo/DemoBar";
 
 function route(path: string) {
   const c = /^\/c\/([^/]+)\/?$/.exec(path);
@@ -22,14 +24,16 @@ function route(path: string) {
 
 export function App() {
   const path = usePath();
-  if (path === "/") return <Home />; // 어두운 오프닝은 자체 머리·꼬리를 씀
+  const run = useDemoIndex(); // 미리보기에서 측정을 바꾸면 화면을 새로 그린다
+  if (path === "/") return <Home key={run} />; // 어두운 오프닝은 자체 머리·꼬리를 씀 (미리보기 띠도 Home 안에)
   return (
-    <div className="sheet">
+    <div className="sheet" key={run}>
+      <DemoBar />
       <header className="masthead">
         <Link to="/" className="logo">Context GEO</Link>
         <nav aria-label="주요 메뉴">
           <Link to="/method">측정 방법</Link>
-          <Link to="/claim">회사 등록</Link>
+          {!DEMO && <Link to="/claim">회사 등록</Link>}
         </nav>
       </header>
       <main>{route(path)}</main>

@@ -25,7 +25,7 @@ export function SourceGapSection({ r, ownerToken, onChanged }: { r: Report; owne
         <h2 className="t2" id="gap">AI가 읽은 글 중 우리가 빠진 곳</h2>
         <p className="sub" style={{ margin: 0 }}>{s.line}</p>
         <p className="small" style={{ margin: 0 }}>
-          비교한 경쟁사: {g.competitors.length > 0 ? g.competitors.join(", ") : "없음"} (이번 주 추천 목록에 2번 이상 나온 곳). 글자로 이름이 있는지만 봤어요. 들어가는 법은 추론이에요.
+          비교한 경쟁사: {g.competitors.length > 0 ? g.competitors.join(", ") : "없음"} ({r.insights?.countBasis === "mentioned" ? "사람이 정한 목록" : "이번 주 추천 목록에 2번 이상 나온 곳"}). 글자로 이름이 있는지만 봤어요. 들어가는 법은 추론이에요.
         </p>
       </div>
       {s.gaps.map((e) => <GapCard key={e.url} e={e} r={r} answers={g.answers} ownerToken={ownerToken} onChanged={onChanged} />)}
@@ -34,7 +34,7 @@ export function SourceGapSection({ r, ownerToken, onChanged }: { r: Report; owne
           <summary>이미 들어간 곳 {s.inside.length}개{s.unread > 0 ? ` · 못 읽은 곳 ${s.unread}개` : ""}</summary>
           <ul className="small">
             {s.inside.map((e) => <li key={e.url}><a href={e.url} target="_blank" rel="noopener noreferrer nofollow" className="mono-host">{e.title ?? e.host}</a> · 우리 이름 있음</li>)}
-            {g.entries.filter((e) => e.status === "unread").map((e) => <li key={e.url}><span className="mono-host">{e.host}</span> · 우리 도구가 못 읽음 ({e.reason}). AI가 못 읽었다는 뜻은 아니에요</li>)}
+            {g.entries.filter((e) => e.status === "unread").map((e) => <li key={e.url}><span className="mono-host">{e.host}</span> · {e.reason === "not_checked" ? "아직 열어 보지 않음" : `우리 도구가 못 읽음 (${e.reason})`}. AI가 못 읽었다는 뜻은 아니에요</li>)}
           </ul>
         </details>
       )}

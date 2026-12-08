@@ -254,3 +254,13 @@ code, .mono { font-family: ui-monospace, monospace; font-size: 13px; background:
 .chip-btn { border: 0; cursor: pointer; }
 .chip-btn:disabled { opacity: .6; cursor: progress; }
 table.ev td.us { font-weight: 700; }
+
+/* 회사 전용 미리보기 띠 (VITE_DEMO 빌드만). 화면 위에 어떤 측정인지 늘 보이게, 본문보다 조용하게 */
+.demobar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 10px 24px; font-size: 13px; line-height: 1.5; color: var(--ink2); background: var(--surface); border-bottom: 1px solid var(--line); }
+.demobar b { color: var(--ink); font-weight: 700; }
+.demobar select { font: inherit; color: inherit; background: var(--white); border: 1px solid var(--line); border-radius: 8px; padding: 2px 6px; }
+.demobar-sub { flex-basis: 100%; color: var(--mute); font-size: 12px; }
+.demobar.dark { background: var(--dark-panel); border-bottom-color: var(--dark-line); color: var(--dark-ink2); }
+.demobar.dark b { color: var(--dark-ink); }
+.demobar.dark .demobar-sub { color: var(--dark-mute); }
+.demobar.dark select { background: var(--dark); border-color: var(--dark-line); }
