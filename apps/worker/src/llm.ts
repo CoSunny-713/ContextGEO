@@ -43,7 +43,7 @@ export function costMicro(u: Usage): number {
 }
 
 /** 호출 전 예약액: 검색 상한 횟수 + 입력 50K + 출력 max_tokens 상한 → 넉넉히 잡는다 */
-export const ASK_RESERVE_MICRO = MEASUREMENT_SPEC.webSearchMaxUses * PRICE_MICRO.perSearch + 50_000 * PRICE_MICRO.inputPerToken + MEASUREMENT_SPEC.maxTokens * PRICE_MICRO.outputPerToken; // ≈ $0.017
+export const ASK_RESERVE_MICRO = MEASUREMENT_SPEC.webSearchMaxUses * PRICE_MICRO.perSearch + 50_000 * PRICE_MICRO.inputPerToken + MEASUREMENT_SPEC.maxTokens * PRICE_MICRO.outputPerToken; // v4.1 검색 3회 기준 ≈ $0.037
 export const JUDGE_RESERVE_MICRO = 20_000 * PRICE_MICRO.inputPerToken + 1000 * PRICE_MICRO.outputPerToken; // ≈ $0.0025
 
 type ContentBlock = {

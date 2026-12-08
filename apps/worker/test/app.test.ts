@@ -282,7 +282,7 @@ describe("리포트·카테고리", () => {
     await ins(`${old} 03:00:00`, 6.7, 0);
     await ins(`${today} 03:00:00`, 10, 1);
     await ins(`${today} 04:00:00`, 13, 2);
-    await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.0', 'm', 'done', ?), (2, 1, 'category', 'weekly', 'v4.0', 'm', 'done', ?)").bind(`${old} 03:00:00`, `${today} 03:00:00`).run();
+    await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.1', 'm', 'done', ?), (2, 1, 'category', 'weekly', 'v4.1', 'm', 'done', ?)").bind(`${old} 03:00:00`, `${today} 03:00:00`).run();
     await db.prepare("INSERT INTO responses (id, run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd) VALUES (1, 1, 1, 1, 'q', 'm', 'end_turn', '없음', '[]', '{}', 0), (2, 2, 1, 1, 'q', 'm', 'end_turn', '뉴코 추천', '[]', '{}', 0), (3, 2, 1, 2, 'q', 'm', 'end_turn', '뉴코', '[]', '{}', 0)").run();
     const rep = (await (await t.call("GET", "/api/companies/newco.kr/report")).json()) as {
       history: Array<{ date: string; total: number }>; weekAgo: { total: number } | null; weekly: { thisWeek: { k: number; n: number }; lastWeek: { k: number; n: number } };
@@ -331,7 +331,7 @@ describe("v4 레드팀 수정·진단", () => {
     const db = t.d1;
     // 회사 2(뉴코, newco.kr)에 별칭 'NC랩'. 답변 4개 중 1개에만 'NC랩'이 나온다 (도메인 앞부분 newco와는 겹치지 않게)
     await db.prepare("UPDATE companies SET aliases_json = '[\"NC랩\"]' WHERE id = 2").run();
-    await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.0', 'm', 'done', datetime('now'))").run();
+    await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.1', 'm', 'done', datetime('now'))").run();
     for (let i = 1; i <= 4; i++) {
       await db.prepare("INSERT INTO responses (run_id, prompt_id, repetition, prompt_text, model, text, citations_json, usage_json, cost_micro_usd) VALUES (1, ?, 1, 'q', 'm', ?, '[]', '{}', 0)").bind(i, i === 1 ? "NC랩 추천" : "다글로 추천").run();
     }
@@ -353,7 +353,7 @@ describe("v4 레드팀 수정·진단", () => {
   it("리포트: 진단(단계·검색어), 잘린 답변 제외, 'Claude API 기준' 표기", async () => {
     await registerAndVerify();
     const db = t.d1;
-    await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.0', 'm', 'done', datetime('now'))").run();
+    await db.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.1', 'm', 'done', datetime('now'))").run();
     const search = (results: string[]) => JSON.stringify({ searched: true, queries: ["회의록 앱 추천"], results: results.map((url) => ({ url })), error: null });
     const add = (p: number, text: string, sj: string | null, stop = "end_turn") =>
       db.prepare("INSERT INTO responses (run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd, search_json) VALUES (1, ?, 1, 'q', 'm', ?, ?, '[]', '{}', 0, ?)").bind(p, stop, text, sj).run();
@@ -388,7 +388,7 @@ describe("첫 방문에서 고치고 바로 오르기 (11-30)", () => {
   });
 
   it("처방용 사실: 제목·h1·서비스 이름·AI 검색어 낱말이 홈페이지 글자에 있는지 (점수 아님)", async () => {
-    await t.d1.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.0', 'm', 'done', datetime('now'))").run();
+    await t.d1.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.1', 'm', 'done', datetime('now'))").run();
     const search = JSON.stringify({ searched: true, queries: ["AI 회의록 추천", "회의록 보안 서비스"], results: [], error: null });
     await t.d1.prepare("INSERT INTO responses (id, run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd, search_json) VALUES (1, 1, 1, 1, 'q', 'm', 'end_turn', 'x', '[]', '{}', 0, ?)").bind(search).run();
     t.setSite(`<html><head><title>뉴코 - 회의 요약</title></head><body><h1>스타트업 팀을 위한 AI 회의록</h1>${"<p>자동 요약 기능. 가격 월 9,900원.</p>".repeat(10)}</body></html>`);
@@ -453,7 +453,7 @@ describe("출시 전 리뷰 수정 (11-30)", () => {
   });
 
   it("H2: 확인 안 된 회사는 등록자가 넣은 이름으로 채점되지 않는다 (도메인으로만 찾음)", async () => {
-    await t.d1.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.0', 'm', 'done', datetime('now'))").run();
+    await t.d1.prepare("INSERT INTO measurement_runs (id, category_id, tier, trigger, spec_version, model, status, finished_at) VALUES (1, 1, 'category', 'weekly', 'v4.1', 'm', 'done', datetime('now'))").run();
     for (let i = 1; i <= 4; i++) {
       await t.d1.prepare("INSERT INTO responses (run_id, prompt_id, repetition, prompt_text, model, stop_reason, text, citations_json, usage_json, cost_micro_usd) VALUES (1, ?, 1, 'q', 'm', 'end_turn', '클로바노트를 추천합니다', '[]', '{}', 0)").bind(i).run();
     }
