@@ -1,4 +1,3 @@
-import { MEASUREMENT_SPEC } from "@geo/core/src/spec";
 import type { EngineRate } from "../api";
 import { pctRange } from "../lib/progress";
 
@@ -32,7 +31,7 @@ export function EngineCompare({ engines, who }: { engines: EngineRate[]; who: st
           ))}
         </tbody>
       </table>
-      <p className="small" style={{ margin: 0 }}>질문 문구와 판정 규칙은 같고, 각 AI가 웹 검색을 답변당 최대 {MEASUREMENT_SPEC.webSearchMaxUses}번까지 해요. 앱에서 직접 물을 때와는 다를 수 있어요. 직급 점수는 Claude 답변으로만 매겨요.</p>
+      <p className="small" style={{ margin: 0 }}>질문 문구와 판정 규칙은 같아요. 앱에서 직접 물을 때와는 다를 수 있어요. 직급 점수는 Claude 답변으로만 매겨요.</p>
     </div>
   );
 }

@@ -5,3 +5,7 @@ dist/
 .env*
 *.log
 coverage/
+
+# 회사 전용 미리보기 데이터 (실측 결과, 공개 저장소에 올리지 않음)
+apps/web/src/demo/fixture.json
+dist-demo/

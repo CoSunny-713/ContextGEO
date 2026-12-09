@@ -2,28 +2,30 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, explainError, type HistoryPoint, type Report as R } from "../api";
 import { AnswerText } from "../AnswerText";
 import { Breakable, Character, initialOf } from "../components/Character";
-import { BrandSection, DiagnosisSection, SearchSection } from "../components/Diagnosis";
+import { Actions } from "../components/Actions";
+import { BrandSection, DiagnosisSection, SearchDetail } from "../components/Diagnosis";
+import { WhoChart } from "../components/WhoChart";
 import { CheckRow, Seal } from "../components/Paper";
 import { InlineVerify } from "../components/InlineVerify";
-import { Prescriptions } from "../components/Prescriptions";
-import { SourceGapSection } from "../components/SourceGap";
 import { EngineCompare } from "../components/EngineCompare";
 import { ShareCard, type CardExtra } from "../components/ShareCard";
-import { prescribe } from "../lib/prescribe";
+import { buildActions } from "../lib/actions";
 import { docsItemPoints, isScored } from "../lib/advice";
 import { changeLine, weekCounts } from "../lib/diagnose";
 import { ladderSteps } from "../lib/ladder";
 import { manageStore } from "../lib/manage";
-import { CHANGE_LABEL, pctRange } from "../lib/progress";
+import { CHANGE_LABEL, gapSummary, pctRange } from "../lib/progress";
 import { revealStore } from "../lib/reveal";
 import { RANK_ORDER, viewOf } from "../lib/view";
 import { Link } from "../router";
+import { DEMO } from "../demo";
+import { demoActions } from "../demo/actions";
 
 /**
  * 결과 화면 (예상도 "직급 공개" + "재방문: 이번 주 직급").
  * 처음 보는 결과면 도장이 찍히며 "○○는 인턴이에요", 다시 오면 "이번 주는 ○○이에요" + 지난주 대비 + 기록.
  */
-export function Report({ domain }: { domain: string }) {
+export function Report({ domain, detail = false }: { domain: string; detail?: boolean }) {
   const [data, setData] = useState<R | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reveal] = useState(() => revealStore.consume(domain));
@@ -64,17 +66,15 @@ export function Report({ domain }: { domain: string }) {
     );
   }
   if (!data) return <p className="small" aria-live="polite">불러오는 중…</p>;
-  const basisLine = basisText(data);
   if (!view) {
     // 카테고리 측정이 아직 없는 회사: 이름 진단(브랜드 질문)과 기본기만으로 먼저 보여준다.
     return (
       <>
         <h1 className="t1">{data.brand ? `${who}\n이름으로 물어봤어요` : waitingBrand ? `${who}\n이름으로 묻는 중이에요` : `${who}\n첫 측정을 기다리고 있어요`}</h1>
-        <p className="basis">{basisLine}</p>
         {data.brand && <BrandSection b={data.brand} name={who} />}
         {waitingBrand && <BrandWaiting gaveUp={polls >= 36} />}
         {!data.verified && !manageStore.get(domain) && <InlineVerify domain={domain} category={data.category?.slug ?? null} onVerified={reload} />}
-        <Prescriptions rx={prescribe(data)} domain={domain} ownerToken={manageStore.get(domain)} onRechecked={reload} report={data} />
+        <Actions actions={buildActions(data)} domain={domain} ownerToken={manageStore.get(domain)} onChanged={reload} report={data} />
         <p className="sub">{data.category ? "업종 공통 질문은 매주 월요일부터 일주일에 나눠 묻고, 끝나면 직급을 매겨요." : "업종을 고르면 업종 공통 질문으로 AI가 우리를 추천하는지도 매주 재요."}</p>
       </>
     );
@@ -88,58 +88,64 @@ export function Report({ domain }: { domain: string }) {
   const { steps, focus } = ladderSteps(data);
   const returning = !reveal && data.registered && !!s;
   const latestRuns = (data.prompts ?? []).flatMap((p) => p.runs);
-  const ourReco = latestRuns.filter((r) => r.recommended).length;
+  // 추천 판정을 안 돌린 결과(파일럿 미리보기)면 "이름이 나온 답변 수"로 같은 기준끼리 센다
+  const byMention = data.insights?.countBasis === "mentioned";
+  const ourReco = latestRuns.filter((r) => (byMention ? r.mentioned : r.recommended)).length;
   const history = data.history ?? [];
   const initial = initialOf(who);
+  const whoTotal = ins ? (byMention ? ins.total : ins.judged) : 0;
+  const gap = gapSummary(data);
 
+  const here = `/c/${encodeURIComponent(domain)}`;
+  // 1단계: 카드. 직급과 캐릭터만, 점수·측정 숫자는 심화 화면의 근거 자료에 둔다 (2026-12-09 사용자 결정)
+  if (!detail) {
+    return (
+      <>
+        <div className="card-box hero">
+          <div className="avatar"><Character rank={view.rank} initial={initial} label={`${view.rankName} ${who}`} /></div>
+          <dl className="kv" style={{ margin: 0 }}>
+            <div><dt>이름</dt><dd><Breakable text={who} />{!data.registered && <> <span className="chip">등록 전</span></>}</dd></div>
+            <div><dt>직급</dt><dd>{view.rankName}</dd></div>
+            {returning && history.length > 1 && <div><dt>시작</dt><dd>{history[0]!.date}</dd></div>}
+          </dl>
+          <Seal top={returning && view.delta?.includes("올랐") ? "승진" : view.rankName} anim={reveal || returning} />
+        </div>
+        <div className="stack-sm">
+          <h1 className="t1">{returning ? view.returnTitle : view.cardTitle}</h1>
+          <p className="sub">{returning ? view.delta ?? "지난주 기록이 쌓이면 비교해 드려요." : view.cardLine}</p>
+        </div>
+        <div className="panel">
+          <b style={{ fontSize: 15 }}>{view.next ? `다음은 ${view.next.name}` : "가장 높은 직급이에요"}</b>
+          <div className="ranks">{RANK_ORDER.map((r) => (r.id === view.rank ? <b key={r.id}>{r.name}</b> : <span key={r.id}>{r.name}</span>))}</div>
+        </div>
+        <div className="btns">
+          <Link to={`${here}/detail`} className="btn">어디서부터 하면 되는지 보기</Link>
+          <ShareCard view={view} initial={initial} extra={extra} />
+        </div>
+      </>
+    );
+  }
+
+  // 2단계: 심화. 누가 나왔나 → 어디서 막혔나 → 먼저 할 일 → 근거 자료
   return (
     <>
-      {returning && (
-        <div className="card-box" style={{ padding: 20 }}>
-          <div className="stack-sm" style={{ flex: 1 }}>
-            <p className="small" style={{ margin: 0 }}>{extra.date} 측정 결과</p>
-            <h1 className="t1">{view.returnTitle}</h1>
-            <p className="small" style={{ margin: 0 }}>{view.delta ?? `${view.total.toFixed(1)}점. 지난주 기록이 쌓이면 비교해 드려요.`}</p>
-          </div>
-          <Seal top={view.delta?.includes("올랐") ? "승진" : view.rankName} inline anim />
-        </div>
-      )}
-
-      <div className="card-box">
-        <div className="avatar"><Character rank={view.rank} initial={initial} label={`${view.rankName} ${who}`} /></div>
-        <dl className="kv" style={{ margin: 0 }}>
-          <div><dt>이름</dt><dd><Breakable text={who} />{!data.registered && <> <span className="chip">등록 전</span></>}</dd></div>
-          <div><dt>직급</dt><dd>{view.rankName}</dd></div>
-          <div><dt>점수</dt><dd>{view.total.toFixed(1)}점</dd></div>
-          {returning && history.length > 1 && <div><dt>시작</dt><dd>{history[0]!.date}</dd></div>}
-        </dl>
-        {!returning && <Seal top={view.rankName} anim={reveal} />}
+      <div className="stack-sm">
+        <Link to={here} className="small">← {view.rankName} 카드로</Link>
+        <h1 className="t1">{who}{"\n"}AI는 이렇게 답했어요</h1>
       </div>
 
-      {!returning && (
-        <div className="stack-sm">
-          <h1 className="t1">{view.title}</h1>
-          <p className="sub">{view.line}</p>
-        </div>
+      {ins && s && (
+        <section className="stack-sm" aria-labelledby="who-appeared">
+          <h2 className="t2" id="who-appeared">{byMention ? `AI 답변 ${whoTotal}개에 이름이 나온 곳` : `AI 답변 ${whoTotal}개에서 추천한 곳`}</h2>
+          <WhoChart rows={[...ins.alsoRecommended.map((x) => ({ ...x, us: false })), { name: who, count: ourReco, us: true }]} total={whoTotal} />
+          <p className="small" style={{ margin: 0 }}>막대는 {byMention ? "그 이름이 나온" : "추천 목록에 그 이름이 든"} 답변 수예요. 순위가 아니에요.</p>
+        </section>
       )}
-      <p className="basis">{basisLine}</p>
 
-      {data.diagnosis && <DiagnosisSection d={data.diagnosis} />}
-      {data.diagnosis && <SearchSection d={data.diagnosis} />}
-      {data.brand && <BrandSection b={data.brand} name={who} />}
+      {data.diagnosis && <DiagnosisSection d={data.diagnosis} brand={data.brand} />}
       {waitingBrand && <BrandWaiting gaveUp={polls >= 36} />}
-      <SourceGapSection r={data} ownerToken={owner} onChanged={reload} />
-      <Prescriptions rx={prescribe(data)} domain={domain} ownerToken={owner} onRechecked={reload} report={data} />
+      <Actions actions={buildActions(data, DEMO ? demoActions() : [])} domain={domain} ownerToken={owner} onChanged={reload} report={data} />
       {!data.verified && !owner && <InlineVerify domain={domain} category={data.category?.slug ?? null} onVerified={reload} />}
-
-      <div className="panel">
-        <div className="row">
-          <b style={{ fontSize: 17 }}>{view.next ? `${view.next.name}까지 ${view.next.points.toFixed(1)}점` : "가장 높은 직급이에요"}</b>
-          <span className="small">{view.total.toFixed(1)} / 100</span>
-        </div>
-        <div className="bar" role="img" aria-label={`100점 중 ${view.total.toFixed(1)}점`}><i style={{ width: `${Math.min(100, view.total)}%` }} /></div>
-        <div className="ranks">{RANK_ORDER.map((r) => (r.id === view.rank ? <b key={r.id}>{r.name}</b> : <span key={r.id}>{r.name}</span>))}</div>
-      </div>
 
       {ins?.quote && (
         <blockquote className="quote">
@@ -147,10 +153,6 @@ export function Report({ domain }: { domain: string }) {
           <cite>AI 답변에서 그대로 · 질문 ‘{ins.quote.prompt}’</cite>
         </blockquote>
       )}
-
-      <div className="btns">
-        <ShareCard view={view} initial={initial} extra={extra} />
-      </div>
 
       {data.weekly?.thisWeek && (
         <section className="stack-sm" aria-labelledby="week">
@@ -175,24 +177,62 @@ export function Report({ domain }: { domain: string }) {
 
       {!data.screening && <p className="alert" style={{ margin: 0 }}>사이트 점검 기록이 없어요. <Link to="/">첫 화면에서 받아 주세요</Link>.</p>}
 
-      <section className="stack" aria-labelledby="who-appeared">
-        <h2 className="t2" id="who-appeared">이 질문들에서 누가 나왔나</h2>
-        {ins && s && (
-          <div className="stack-sm">
-            <b>AI가 이 질문들에 추천한 곳</b>
-            <span className="small">이번 주 답변 {ins.judged}개 중 추천 목록에 든 횟수. 순위가 아니에요.</span>
-            <ul className="bars">
-              {[...ins.alsoRecommended.map((x) => ({ ...x, us: false })), { name: who, count: ourReco, us: true }]
-                .sort((a, b) => b.count - a.count)
-                .map((x) => (
-                  <li key={`${x.us}-${x.name}`} className={x.us ? "us" : undefined}>
-                    <span>{x.name}{x.us && " (우리)"}</span>
-                    <span className="bv">{x.count}번</span>
-                    <i style={{ width: `${ins.judged ? (x.count / ins.judged) * 100 : 0}%` }} aria-hidden="true" />
-                  </li>
-                ))}
+      <section aria-labelledby="detail">
+        <h2 className="t2" id="detail">근거 자료</h2>
+        {s && (
+          <details>
+            <summary>점수 계산</summary>
+            <table className="ev">
+              <thead><tr><th>항목</th><th className="n">근거</th><th className="n">점수</th></tr></thead>
+              <tbody>
+                <tr><td>기본기</td><td className="n">{s.metrics.docs.k}/{s.metrics.docs.n}</td><td className="n"><b>{s.metrics.docs.points.toFixed(1)} / {s.metrics.docs.maxPoints}</b></td></tr>
+                <tr><td>발견도</td><td className="n">{s.metrics.discovery.n}번 중 {s.metrics.discovery.k}번</td><td className="n"><b>{s.metrics.discovery.points.toFixed(1)} / {s.metrics.discovery.maxPoints}</b></td></tr>
+                <tr><td>추천도</td><td className="n">{s.metrics.recommendation.n}번 중 {s.metrics.recommendation.k}번</td><td className="n"><b>{s.metrics.recommendation.points.toFixed(1)} / {s.metrics.recommendation.maxPoints}</b></td></tr>
+                <tr><td>인용도</td><td className="n">{s.metrics.citation.n}건 중 {s.metrics.citation.k}건</td><td className="n"><b>{s.metrics.citation.points.toFixed(1)} / {s.metrics.citation.maxPoints}</b></td></tr>
+                <tr><td><b>합계</b></td><td className="n" /><td className="n"><b>{s.total.toFixed(1)} / 100</b></td></tr>
+              </tbody>
+            </table>
+            <p className="small">점수 범위 {Math.round(s.range.low)}~{Math.round(s.range.high)}. 같은 질문을 반복한 답변끼리 비슷하게 나오는 정도까지 넣어 넓게 잡았어요. 직급은 범위가 기준을 확실히 넘을 때만 바뀌어요. 정확도는 총점에 넣지 않고 따로 보여줘요{s.accuracyUnverified ? " (아직 판정 전)" : `: AI가 틀리게 말한 것 ${s.metrics.accuracy.n - s.metrics.accuracy.k}건, 사실 ${s.metrics.accuracy.n}개 중`}.</p>
+          </details>
+        )}
+        {data.diagnosis && data.diagnosis.searched > 0 && (
+          <details>
+            <summary>AI가 쓴 검색어와 검색 결과</summary>
+            <SearchDetail d={data.diagnosis} />
+          </details>
+        )}
+        {data.brand && (
+          <details>
+            <summary>이름으로 물었을 때 질문별 결과</summary>
+            <BrandSection b={data.brand} name={who} bare />
+          </details>
+        )}
+        {gap && data.sourceGap && (
+          <details>
+            <summary>AI가 읽은 글 {data.sourceGap.entries.length}개 점검 결과</summary>
+            <p className="small">{gap.line} 비교한 이름: {data.sourceGap.competitors.join(", ") || "없음"} ({byMention ? "사람이 정한 목록" : "이번 주 추천 목록에 2번 이상 나온 곳"}). 글자로 이름이 있는지만 봤어요.</p>
+            <ul className="small">
+              {gap.gaps.map((e) => <li key={e.url}><a href={e.url} target="_blank" rel="noopener noreferrer nofollow" className="mono-host">{e.title ?? e.host}</a> · 경쟁사만 있음</li>)}
+              {gap.inside.map((e) => <li key={e.url}><a href={e.url} target="_blank" rel="noopener noreferrer nofollow" className="mono-host">{e.title ?? e.host}</a> · 우리 이름 있음</li>)}
+              {data.sourceGap.entries.filter((e) => e.status === "none").map((e) => <li key={e.url}><span className="mono-host">{e.host}</span> · 비교한 이름이 아무도 없음</li>)}
+              {data.sourceGap.entries.filter((e) => e.status === "unread").map((e) => <li key={e.url}><span className="mono-host">{e.host}</span> · {e.reason === "not_checked" ? "아직 열어 보지 않음" : `우리 도구가 못 읽음 (${e.reason})`}. AI가 못 읽었다는 뜻은 아니에요</li>)}
             </ul>
-          </div>
+          </details>
+        )}
+        {ins && ins.citedSites.length > 0 && (
+          <details>
+            <summary>AI가 답변에 인용한 사이트</summary>
+            <p className="small">인용이 있는 답변 {ins.withCitations}개 중 그 사이트를 인용한 답변 수예요.</p>
+            <ul className="bars">
+              {ins.citedSites.map((x) => (
+                <li key={x.host} className={x.ours ? "us" : undefined}>
+                  <span className="mono-host">{x.host}{x.ours && " (우리 사이트)"}</span>
+                  <span className="bv">{x.count}개</span>
+                  <i style={{ width: `${ins.withCitations ? (x.count / ins.withCitations) * 100 : 0}%` }} aria-hidden="true" />
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
         {(data.competitors ?? []).length > 1 && (
           <details>
@@ -210,60 +250,26 @@ export function Report({ domain }: { domain: string }) {
                 ))}
               </tbody>
             </table>
-            <p className="small">경쟁사는 이번 주 추천 목록에 2번 이상 나온 곳이에요. 범위는 같은 질문을 반복한 답변끼리 비슷한 정도까지 넣어 넓게 잡았어요. 모두 같이 오르내리면 우리가 고친 효과가 아니라 AI 쪽 변화로 봐요.</p>
+            <p className="small">{byMention ? "경쟁사는 사람이 정한 목록이에요 (비교 글에 실제로 나온 이름)." : "경쟁사는 이번 주 추천 목록에 2번 이상 나온 곳이에요."} 범위는 같은 질문을 반복한 답변끼리 비슷한 정도까지 넣어 넓게 잡았어요. 모두 같이 오르내리면 우리가 고친 효과가 아니라 AI 쪽 변화로 봐요.</p>
           </details>
         )}
-        <EngineCompare engines={data.engines ?? []} who={who} />
-        {ins && ins.citedSites.length > 0 && (
-          <div className="stack-sm">
-            <b>AI가 답하면서 읽은 사이트</b>
-            <span className="small">인용이 있는 답변 {ins.withCitations}개 중 그 사이트를 인용한 답변 수. 여기에 소개되는 게 가장 직접적인 길이라고 봐요(추론).</span>
-            <ul className="bars">
-              {ins.citedSites.map((x) => (
-                <li key={x.host} className={x.ours ? "us" : undefined}>
-                  <span className="mono-host">{x.host}{x.ours && " (우리 사이트)"}</span>
-                  <span className="bv">{x.count}개</span>
-                  <i style={{ width: `${ins.withCitations ? (x.count / ins.withCitations) * 100 : 0}%` }} aria-hidden="true" />
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </section>
-
-      <div className="panel" aria-labelledby="promo">
-        <div className="row">
-          <h2 className="t2" id="promo" style={{ margin: 0 }}>승진하려면</h2>
-          <span className="chip warn">기준 만드는 중</span>
-        </div>
-        <ol className="ladder">
-          {steps.map((st) => (
-            <li key={st.no} data-state={st.state} data-focus={st.no === focus || undefined}>
-              <span className="lno">{st.no}</span>
-              <span><b>{st.title}</b><span className="lst">{st.status}</span></span>
-            </li>
-          ))}
-        </ol>
-      </div>
-
-      <section aria-labelledby="detail">
-        <h2 className="t2" id="detail">근거 자료</h2>
-        {s && (
+        {(data.engines ?? []).length > 1 && (
           <details>
-            <summary>점수 계산 {s.total.toFixed(1)} / 100</summary>
-            <table className="ev">
-              <thead><tr><th>항목</th><th className="n">근거</th><th className="n">점수</th></tr></thead>
-              <tbody>
-                <tr><td>기본기</td><td className="n">{s.metrics.docs.k}/{s.metrics.docs.n}</td><td className="n"><b>{s.metrics.docs.points.toFixed(1)} / {s.metrics.docs.maxPoints}</b></td></tr>
-                <tr><td>발견도</td><td className="n">{s.metrics.discovery.n}번 중 {s.metrics.discovery.k}번</td><td className="n"><b>{s.metrics.discovery.points.toFixed(1)} / {s.metrics.discovery.maxPoints}</b></td></tr>
-                <tr><td>추천도</td><td className="n">{s.metrics.recommendation.n}번 중 {s.metrics.recommendation.k}번</td><td className="n"><b>{s.metrics.recommendation.points.toFixed(1)} / {s.metrics.recommendation.maxPoints}</b></td></tr>
-                <tr><td>인용도</td><td className="n">{s.metrics.citation.n}건 중 {s.metrics.citation.k}건</td><td className="n"><b>{s.metrics.citation.points.toFixed(1)} / {s.metrics.citation.maxPoints}</b></td></tr>
-                <tr><td><b>합계</b></td><td className="n" /><td className="n"><b>{s.total.toFixed(1)} / 100</b></td></tr>
-              </tbody>
-            </table>
-            <p className="small">점수 범위 {Math.round(s.range.low)}~{Math.round(s.range.high)}. 같은 질문을 반복한 답변끼리 비슷하게 나오는 정도까지 넣어 넓게 잡았어요. 직급은 범위가 기준을 확실히 넘을 때만 바뀌어요. 정확도는 총점에 넣지 않고 따로 보여줘요{s.accuracyUnverified ? " (아직 판정 전)" : `: AI가 틀리게 말한 것 ${s.metrics.accuracy.n - s.metrics.accuracy.k}건, 사실 ${s.metrics.accuracy.n}개 중`}.</p>
+            <summary>다른 AI에 같은 질문을 한 결과</summary>
+            <EngineCompare engines={data.engines ?? []} who={who} />
           </details>
         )}
+        <details>
+          <summary>승진하려면 <span className="chip warn" style={{ marginLeft: 8 }}>기준 만드는 중</span></summary>
+          <ol className="ladder">
+            {steps.map((st) => (
+              <li key={st.no} data-state={st.state} data-focus={st.no === focus || undefined}>
+                <span className="lno">{st.no}</span>
+                <span><b>{st.title}</b><span className="lst">{st.status}</span></span>
+              </li>
+            ))}
+          </ol>
+        </details>
         {data.prompts && data.prompts.length > 0 && (
           <details>
             <summary>질문별 등장·추천 (이번 주)</summary>
@@ -300,7 +306,7 @@ export function Report({ domain }: { domain: string }) {
             <p className="small">수치·외부 출처 두 항목은 근거가 약해 점수에 넣지 않고 참고로만 보여줘요.</p>
           </details>
         )}
-        <p className="small">{data.basis?.text ?? data.label ?? "Claude API 기준 · AI 생성 답변 분석 · Claude 앱이나 다른 AI의 답변과 다를 수 있음"}{data.model ? ` · 모델 ${data.model}` : ""} · <Link to="/method">측정 방법</Link></p>
+        <p className="small">{data.basis?.text ?? data.label ?? "Claude API 기준 · AI 생성 답변 분석 · Claude 앱이나 다른 AI의 답변과 다를 수 있음"} · <Link to="/method">측정 방법</Link></p>
       </section>
     </>
   );
@@ -314,18 +320,6 @@ function BrandWaiting({ gaveUp }: { gaveUp: boolean }) {
       <p className="small" style={{ margin: 0 }}>{gaveUp ? "예산 한도에 걸렸거나 늦어지고 있어요. 잠시 뒤 새로고침해 주세요." : "질문 3개를 묻고 답을 읽는 중이에요. 끝나면 이 화면에 바로 나와요."}</p>
     </section>
   );
-}
-
-/** 화면 위쪽 기준 줄 (레드팀 2-7): 어떤 AI로, 몇 개를 물어 나온 결과인지. */
-function basisText(d: R): string {
-  const b = d.basis;
-  const parts = ["Claude API 기준"];
-  if (b?.prompts) parts.push(`질문 ${b.prompts}개`);
-  // 기준 두 개를 이름 붙여 나눈다: 진단 = 이번 주, 점수 = 최근 측정 합산 (11-30 사용자: 고친 효과가 진단에 바로 보이게)
-  if (b?.answers) parts.push(`진단: 이번 주 답변 ${b.answers}개${b.excluded ? ` (잘린 답변 등 ${b.excluded}개 제외)` : ""}`);
-  if (b?.scoreAnswers && b.scoreRuns && b.scoreRuns > 1) parts.push(`점수: 최근 ${b.scoreRuns}주 답변 ${b.scoreAnswers}개`);
-  parts.push("앱 답변과 다를 수 있음");
-  return parts.join(" · ");
 }
 
 /** 예상도 "처음부터 지금까지": 점수 선 그래프 + 기록 줄 */
