@@ -19,7 +19,7 @@ export type ActionGroup = "read" | "name" | "outside" | "page" | "wrong";
 export const GROUP_LABEL: Record<ActionGroup, string> = {
   read: "AI가 읽을 수 있게",
   name: "이름으로 찾히게",
-  outside: "밖에서 언급되기",
+  outside: "AI가 읽는 글에 들어가기",
   page: "우리 페이지에 덧붙이기",
   wrong: "틀린 정보 바로잡기",
 };
@@ -40,6 +40,8 @@ export interface Action {
   inferred: boolean;
   /** 관련 글 (출처 갭) */
   pages?: GapEntry[];
+  /** 우리가 쓰는 말과 AI가 찾는 말을 나란히 */
+  pairs?: { ours: string; theirs: string[] };
   /** 원문 인용 */
   quote?: { text: string; cite: string };
   basis?: Basis;
@@ -47,6 +49,16 @@ export interface Action {
 }
 
 const q = (s: string) => `‘${s}’`;
+
+/**
+ * 이름 검색 할 일의 순서. 구조화 데이터(JSON-LD)는 넣지 않는다:
+ * Ahrefs가 JSON-LD를 새로 넣은 1,885쪽을 대조군과 비교했더니 AI 인용이 늘지 않았다 (docs/DECISIONS.md 2026-12-09).
+ */
+export const NAME_STEPS = [
+  "먼저 검색 엔진에 사이트가 들어가 있는지 봐요. Brave Search에서 도메인을 그대로 검색해요. Claude 웹 검색이 Brave 결과를 쓴다는 보도가 있었어요 (지금도 그런지는 확인하지 못했어요).",
+  "안 나오면 Brave 도움말의 URL 제출 양식으로 읽어 달라고 요청해요. Google 검색 봇이 못 읽는 페이지는 Brave도 안 읽어요.",
+  "나오는데도 다른 이름과 섞이면 그때 탭 제목과 검색 설명에 이름과 하는 일을 같이 써요. 화면은 그대로예요.",
+];
 const FIELD: Record<string, string> = { price: "가격", target: "대상", feature: "기능" };
 
 export function buildActions(r: Report, extra: Action[] = []): Action[] {
@@ -73,14 +85,11 @@ export function buildActions(r: Report, extra: Action[] = []): Action[] {
     ].filter(Boolean).join(" ");
     out.push({
       id: "name-search", group: "name", order: 20,
-      title: "검색에 보이는 제목·설명에 이름과 하는 일을 같이 쓰기",
+      title: "이름으로 검색하면 우리 사이트가 나오게 하기",
       why,
-      steps: [
-        "화면 디자인과 첫 화면 문구는 그대로 둬요. 브라우저 탭 제목(<title>)과 검색 설명(meta description)만 손봐요.",
-        `형식: “${r.name} · 무엇을 해 주는 서비스인지 한 구절”. 검색 결과 목록에 보이는 글이라 여기서 이름과 분야가 묶여요.`,
-      ],
+      steps: NAME_STEPS,
       check: "다음 측정의 이름 질문에서 우리 사이트가 결과에 잡히는지로 확인해요.",
-      now: false, inferred: true,
+      now: false, inferred: true, basis: BASIS.braveSubmit,
     });
   }
 
@@ -90,13 +99,14 @@ export function buildActions(r: Report, extra: Action[] = []): Action[] {
     const brands = [...new Set(gaps.flatMap((g) => g.brands))].slice(0, 4);
     out.push({
       id: "outside-gap", group: "outside", order: 30,
-      title: `AI가 읽는 비교 글 ${gaps.length}곳에 소개 요청하기`,
-      why: `답변을 쓸 때 AI가 읽은 글 ${gaps.length}곳에 ${brands.join(", ")}${brands.length ? "는 있고 " : ""}우리 이름은 없어요.`,
+      title: "AI가 읽는 비교 글과 같은 글을 우리 사이트에 쓰기",
+      why: `답변을 쓸 때 AI가 읽은 비교 글 ${gaps.length}곳에 ${brands.join(", ")}${brands.length ? "는 있고 " : ""}우리 이름은 없어요.`,
       steps: [
-        "아래 글의 글쓴이·매체에 서비스를 넣어 달라고 제안해요. 가격, 누구에게 맞는지, 다른 곳과 다른 점을 한 줄씩 같이 보내면 넣기 쉬워요.",
-        "대가를 주고 받는 후기나 가짜 후기는 하지 않아요.",
+        "아래 글을 열어 누가 썼는지 먼저 봐요. 서비스 회사가 자기 블로그에 쓴 글이면 부탁해서 들어갈 자리가 아니에요.",
+        "같은 주제의 비교 글을 우리 사이트에 직접 써요. 다른 서비스도 같이 넣고, 우리가 맞는 경우와 안 맞는 경우를 같이 적어요.",
+        "글 제목은 AI가 실제로 쓴 검색어에서 골라요 (근거 자료의 검색어 목록).",
       ],
-      check: "다음 측정 때 이 글들을 다시 읽어 우리 이름이 있으면 ‘확인됨’으로 바뀌어요.",
+      check: "다음 측정에서 우리 글이 검색 결과에 잡히는지 봐요.",
       now: false, inferred: true, pages: gaps, basis: BASIS.mentions,
     });
   } else if (d && d.stages.not_found > 0) {
@@ -117,12 +127,12 @@ export function buildActions(r: Report, extra: Action[] = []): Action[] {
     const missing = [...new Set(termGaps.flatMap((g) => g.missing))].slice(0, 5);
     out.push({
       id: "query-terms", group: "page", order: 40,
-      title: `AI가 찾는 말(${missing.slice(0, 3).map(q).join(", ")}${missing.length > 3 ? " 등" : ""})을 페이지에 덧붙이기`,
+      title: "우리가 쓰는 말 옆에 AI가 찾는 말을 붙여 쓰기",
       why: `AI가 쓴 검색어 ${q(termGaps[0]!.query)}의 낱말 중 ${termGaps[0]!.missing.map(q).join(", ")}이 홈페이지 글자에 없어요.`,
+      pairs: page?.title ? { ours: page.title, theirs: termGaps.slice(0, 3).map((t) => t.query) } : undefined,
       steps: [
-        "첫 화면 문구를 바꾸라는 말이 아니에요. 브랜드 문구는 두고, 아래 자리에 고객이 쓰는 말로 한두 문장을 더해요.",
-        "자리: 검색 설명(meta description), 자주 묻는 질문의 답, 기능 소개 아래 한 줄.",
-        "해당되는 말만 써요. 하지 않는 일을 쓰면 AI가 틀리게 소개해요.",
+        "첫 화면 문구를 바꾸라는 말이 아니에요. 지금 쓰는 말은 두고, 기능 소개나 자주 묻는 질문에서 한 번씩 찾는 말을 옆에 붙여요.",
+        `붙일 말: ${missing.map(q).join(", ")}. 실제로 하는 일에 해당하는 것만 써요.`,
       ],
       check: "다음 측정에서 ‘검색 결과에 없음’이 줄어드는지 봐요. 낱말이 있다고 바로 잡히는 건 아니에요.",
       now: false, inferred: true,

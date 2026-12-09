@@ -142,3 +142,13 @@ Claude 웹 검색 공식 문서 확인 (https://platform.claude.com/docs/en/agen
   - 묶는 방식은 Peec Actions 문서를 참고: 사이트 읽기 문제 / 자기 페이지 개선 / 밖에서 언급 / 틀린 정보 바로잡기로 나누고 근거("Why this matters")를 붙임 (https://docs.peec.ai/get-inspired-by-actions). 우리는 영향 크기 등급을 붙이지 않는다: 그 등급을 계산할 데이터가 없다 [미확인이라 표시 안 함].
   - "이름이 알려진 서비스는 남이 쓴 글이 대신 설명해 준다"는 문장은 [추론]으로 표시. 근거는 `BASIS.mentions`(Ahrefs 상관 분석)뿐이고 인과는 아니다.
 - 화면 순서: 직급 카드 → 기준 한 줄 → 누가 나왔나(막대) → 어디서 막혔나 → 먼저 할 일(위 3개만 펼침) → 직급 막대·공유 → 근거 자료(검색어·검색 결과 사이트·인용 사이트·이름 질문·출처 글 점검·엔진 비교·승진 사다리는 여기로 접음).
+
+## 2026-12-09 (2) 결과 화면 2단계, 점수 숨기기, 할 일 근거 다시 확인
+- [결정] 사용자: 결과를 두 단계로 나눈다. 1단계 `/c/:domain`은 공유하기 좋은 카드(캐릭터·직급만), 2단계 `/c/:domain/detail`은 심화 진단. 점수 숫자는 카드·공유 이미지에 쓰지 않고 2단계 근거 자료의 "점수 계산"에만 둔다. 인턴은 평가가 아니라 출발로 말한다 ("이제 막 입사했어요").
+- [결정] 사용자: 화면 위 기준 줄("Claude API 기준 · 질문 N개 …")을 뺀다. "Claude API 기준" 라벨은 절대 규칙 7 때문에 화면 꼬리말·근거 자료 맨 아래·공유 이미지 아래 줄에 작게 남긴다: 결과가 공유되면 "AI가 이 회사를 모른다"로 읽히는데, 잰 것은 API 답변이고 앱 답변과 다를 수 있기 때문.
+- 구조화 데이터(JSON-LD)를 할 일에서 뺐다. 근거: Ahrefs "schema-ai-citations" (2026-05-11, https://ahrefs.com/blog/schema-ai-citations/): JSON-LD를 새로 넣은 1,885쪽을 대조군과 30일 전후로 비교, AI Overviews −4.6%, AI Mode +2.4%, ChatGPT +2.2% (뒤 둘은 0과 구분 안 됨). 한계: 이미 AI Overview에 100번 넘게 인용되던 페이지만 대상이라 아직 발견 안 된 페이지에는 그대로 적용 못 함. Mark Williams-Cook 실험(Search Engine Roundtable 2026-02-06, https://www.seroundtable.com/chatgpt-perplexity-structured-data-text-40862.html): ChatGPT·Perplexity는 JSON-LD 안의 글자를 그냥 페이지 글자로 읽음.
+- 이름 검색 할 일을 "검색 엔진에 들어가 있는지 확인 → 없으면 Brave URL 제출"로 바꿨다. 근거: Brave 검색 도움말 (https://safe.search.brave.com/help/brave-search-crawler, 2026-12-08 저장본): URL 제출 양식이 있고, Googlebot이 못 읽는 페이지는 Brave도 안 읽음. Claude 웹 검색이 Brave를 쓴다는 것은 2025-03 보도뿐이고 현재 상태는 [미확인] → 화면에도 그렇게 적음. 우리 환경에서 Brave 검색 결과를 직접 열어 doppia.ai 색인 여부를 확인하려 했으나 robots 차단으로 못 함 [미확인].
+- "비교 글에 소개 요청"을 "같은 글을 우리 사이트에 쓰기"로 바꿨다. 근거 (2026-12-09 doppia 측정의 비교 글 4곳을 직접 열어 확인):
+  - wizcommerce.com: 자사 제품 WizStudio를 11개 중 1번으로 둔 자사 블로그 글. app.tutujin.com: 자사 제품 Tutujin을 6개 중 1번으로 둔 자사 가이드. 두 글 모두 답변 20개 중 4개에서 Claude가 읽음 → 회사가 직접 쓴 비교 글도 검색에 잡힌다는 우리 데이터.
+  - flickthru.com: "may earn a commission if you buy through links", 순위는 살 수 없다고 명시. frankx.ai: "some links in this article are affiliate links". → 부탁으로 들어가는 자리가 아니라는 사용자 지적이 맞음.
+  - 이 분류는 사람이 읽고 붙인 것이라 미리보기(`demo/actions.ts`의 WRITER)에만 쓴다. 서비스 자동 분류는 아직 없다.

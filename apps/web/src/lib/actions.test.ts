@@ -39,18 +39,21 @@ describe("먼저 할 일 (내 사이트 데이터로만)", () => {
   });
   it("AI 검색어 중 홈페이지에 없는 낱말을 원문 그대로 근거로", () => {
     const t = by("query-terms");
-    expect(t.title).toContain("‘보안’");
+    expect(t.steps.join(" ")).toContain("‘보안’");
+    expect(t.pairs).toEqual({ ours: "Home", theirs: ["회의록 보안 서비스"] });
     expect(t.why).toBe("AI가 쓴 검색어 ‘회의록 보안 서비스’의 낱말 중 ‘보안’이 홈페이지 글자에 없어요.");
     expect(t.inferred).toBe(true);
   });
   it("페이지에 덧붙이는 일은 첫 화면 문구·디자인을 바꾸라고 하지 않는다", () => {
     expect(by("query-terms").steps[0]).toContain("첫 화면 문구를 바꾸라는 말이 아니에요");
-    expect(by("name-search").steps[0]).toContain("그대로 둬요");
+    expect(by("name-search").steps.at(-1)).toContain("화면은 그대로예요");
+    // 구조화 데이터는 권하지 않는다: 대조 실험에서 AI 인용이 늘지 않았다 (DECISIONS 2026-12-09)
+    for (const a of acts) expect(`${a.title} ${a.steps.join(" ")}`).not.toMatch(/JSON-LD|구조화 데이터/);
     for (const a of acts) expect(`${a.title} ${a.steps.join(" ")}`).not.toMatch(/첫 화면(에|을) .*(넣기|바꾸기|고치기)/);
   });
   it("제목에 서비스 이름이 없으면 지금 제목과 이름 검색 결과를 근거로", () => {
     const t = by("name-search");
-    expect(t.steps.join(" ")).toContain("엑스노트");
+    expect(t.steps[0]).toContain("Brave Search에서 도메인을 그대로 검색");
     expect(t.why).toContain("지금 제목 ‘Home’");
     expect(t.why).toContain("이름으로 물은 3번 모두 우리 사이트가 검색 결과에 없었어요");
   });
@@ -64,7 +67,8 @@ describe("먼저 할 일 (내 사이트 데이터로만)", () => {
     const entry = (url: string, status: "gap" | "in", brands: string[]) => ({ url, title: null, host: new URL(url).host, retrieved: 3, cited: 2, prompts: 2, kind: "comparison" as const, owner: null, status, brands, reason: null, howTo: "" });
     const withGap = buildActions({ ...base, sourceGap: { runId: 1, answers: 20, competitors: ["가", "나"], checked: 2, checkedAt: "", own: [], entries: [entry("https://a.example.org/best", "gap", ["가", "나"]), entry("https://b.example.org/top", "in", ["가"])] } });
     const g = withGap.find((x) => x.id === "outside-gap")!;
-    expect(g.title).toBe("AI가 읽는 비교 글 1곳에 소개 요청하기");
+    expect(g.title).toBe("AI가 읽는 비교 글과 같은 글을 우리 사이트에 쓰기");
+    expect(g.steps.join(" ")).not.toMatch(/넣어 달라|소개 요청/);
     expect(g.pages!.map((e) => e.url)).toEqual(["https://a.example.org/best"]);
     expect(g.why).toContain("가, 나");
     expect(withGap.some((x) => x.id === "outside-hosts")).toBe(false);

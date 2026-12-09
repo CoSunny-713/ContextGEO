@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Report, Score } from "../api";
-import { copula, josa, viewOf } from "./view";
+import { copula, josa, shareText, viewOf } from "./view";
 
 const m = (k: number, n: number) => ({ key: "", k, n, rate: n ? k / n : 0, interval: { low: 0, high: 1 }, points: 0, maxPoints: 1, pending: false });
 const score = (k: number, total: number, rank: string): Score => ({
@@ -25,6 +25,15 @@ describe("view", () => {
     expect(v.title).toBe("샘플노트는\n인턴이에요");
     expect(v.line).toBe("최근 Claude 답변 20개에 한 번도 안 나왔어요. 실제로 나오는 비율은 많아야 16% 정도예요.");
     expect(v.next).toEqual({ name: "사원", points: 11.1 });
+  });
+  it("카드 화면: 인턴은 출발로 말하고 점수·'안 나왔어요'를 쓰지 않는다", () => {
+    const v = viewOf(rep(0, 8.9, "intern"), "샘플노트")!;
+    expect(v.cardTitle).toBe("샘플노트\n이제 막 입사했어요");
+    expect(v.cardLine).toBe("AI가 아직 이름을 모르는 단계예요. 여기가 출발선이에요.");
+    expect(shareText(v, "https://x")).not.toMatch(/\d점|안 나왔/);
+    const up = viewOf(rep(5, 21, "staff"), "샘플노트")!;
+    expect(up.cardTitle).toBe(up.title);
+    expect(up.cardLine).toBe("AI 답변 20개 중 5번 이름이 나왔어요.");
   });
   it("재방문: 한 칸 오름 + 지난주 대비 점수", () => {
     const v = viewOf(rep(5, 21, "staff", { weekAgo: { date: "2026-11-21", total: 16, rank: "intern", discovery: { k: 3, n: 20 }, docs: 6 } }), "샘플노트")!;

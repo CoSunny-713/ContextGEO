@@ -25,7 +25,7 @@ import { demoActions } from "../demo/actions";
  * 결과 화면 (예상도 "직급 공개" + "재방문: 이번 주 직급").
  * 처음 보는 결과면 도장이 찍히며 "○○는 인턴이에요", 다시 오면 "이번 주는 ○○이에요" + 지난주 대비 + 기록.
  */
-export function Report({ domain }: { domain: string }) {
+export function Report({ domain, detail = false }: { domain: string; detail?: boolean }) {
   const [data, setData] = useState<R | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reveal] = useState(() => revealStore.consume(domain));
@@ -66,13 +66,11 @@ export function Report({ domain }: { domain: string }) {
     );
   }
   if (!data) return <p className="small" aria-live="polite">불러오는 중…</p>;
-  const basisLine = basisText(data);
   if (!view) {
     // 카테고리 측정이 아직 없는 회사: 이름 진단(브랜드 질문)과 기본기만으로 먼저 보여준다.
     return (
       <>
         <h1 className="t1">{data.brand ? `${who}\n이름으로 물어봤어요` : waitingBrand ? `${who}\n이름으로 묻는 중이에요` : `${who}\n첫 측정을 기다리고 있어요`}</h1>
-        <p className="basis">{basisLine}</p>
         {data.brand && <BrandSection b={data.brand} name={who} />}
         {waitingBrand && <BrandWaiting gaveUp={polls >= 36} />}
         {!data.verified && !manageStore.get(domain) && <InlineVerify domain={domain} category={data.category?.slug ?? null} onVerified={reload} />}
@@ -98,37 +96,43 @@ export function Report({ domain }: { domain: string }) {
   const whoTotal = ins ? (byMention ? ins.total : ins.judged) : 0;
   const gap = gapSummary(data);
 
+  const here = `/c/${encodeURIComponent(domain)}`;
+  // 1단계: 카드. 직급과 캐릭터만, 점수·측정 숫자는 심화 화면의 근거 자료에 둔다 (2026-12-09 사용자 결정)
+  if (!detail) {
+    return (
+      <>
+        <div className="card-box hero">
+          <div className="avatar"><Character rank={view.rank} initial={initial} label={`${view.rankName} ${who}`} /></div>
+          <dl className="kv" style={{ margin: 0 }}>
+            <div><dt>이름</dt><dd><Breakable text={who} />{!data.registered && <> <span className="chip">등록 전</span></>}</dd></div>
+            <div><dt>직급</dt><dd>{view.rankName}</dd></div>
+            {returning && history.length > 1 && <div><dt>시작</dt><dd>{history[0]!.date}</dd></div>}
+          </dl>
+          <Seal top={returning && view.delta?.includes("올랐") ? "승진" : view.rankName} anim={reveal || returning} />
+        </div>
+        <div className="stack-sm">
+          <h1 className="t1">{returning ? view.returnTitle : view.cardTitle}</h1>
+          <p className="sub">{returning ? view.delta ?? "지난주 기록이 쌓이면 비교해 드려요." : view.cardLine}</p>
+        </div>
+        <div className="panel">
+          <b style={{ fontSize: 15 }}>{view.next ? `다음은 ${view.next.name}` : "가장 높은 직급이에요"}</b>
+          <div className="ranks">{RANK_ORDER.map((r) => (r.id === view.rank ? <b key={r.id}>{r.name}</b> : <span key={r.id}>{r.name}</span>))}</div>
+        </div>
+        <div className="btns">
+          <Link to={`${here}/detail`} className="btn">어디서부터 하면 되는지 보기</Link>
+          <ShareCard view={view} initial={initial} extra={extra} />
+        </div>
+      </>
+    );
+  }
+
+  // 2단계: 심화. 누가 나왔나 → 어디서 막혔나 → 먼저 할 일 → 근거 자료
   return (
     <>
-      {returning && (
-        <div className="card-box" style={{ padding: 20 }}>
-          <div className="stack-sm" style={{ flex: 1 }}>
-            <p className="small" style={{ margin: 0 }}>{extra.date} 측정 결과</p>
-            <h1 className="t1">{view.returnTitle}</h1>
-            <p className="small" style={{ margin: 0 }}>{view.delta ?? `${view.total.toFixed(1)}점. 지난주 기록이 쌓이면 비교해 드려요.`}</p>
-          </div>
-          <Seal top={view.delta?.includes("올랐") ? "승진" : view.rankName} inline anim />
-        </div>
-      )}
-
-      <div className="card-box">
-        <div className="avatar"><Character rank={view.rank} initial={initial} label={`${view.rankName} ${who}`} /></div>
-        <dl className="kv" style={{ margin: 0 }}>
-          <div><dt>이름</dt><dd><Breakable text={who} />{!data.registered && <> <span className="chip">등록 전</span></>}</dd></div>
-          <div><dt>직급</dt><dd>{view.rankName}</dd></div>
-          <div><dt>점수</dt><dd>{view.total.toFixed(1)}점</dd></div>
-          {returning && history.length > 1 && <div><dt>시작</dt><dd>{history[0]!.date}</dd></div>}
-        </dl>
-        {!returning && <Seal top={view.rankName} anim={reveal} />}
+      <div className="stack-sm">
+        <Link to={here} className="small">← {view.rankName} 카드로</Link>
+        <h1 className="t1">{who}{"\n"}AI는 이렇게 답했어요</h1>
       </div>
-
-      {!returning && (
-        <div className="stack-sm">
-          <h1 className="t1">{view.title}</h1>
-          <p className="sub">{view.line}</p>
-        </div>
-      )}
-      <p className="basis">{basisLine}</p>
 
       {ins && s && (
         <section className="stack-sm" aria-labelledby="who-appeared">
@@ -143,25 +147,12 @@ export function Report({ domain }: { domain: string }) {
       <Actions actions={buildActions(data, DEMO ? demoActions() : [])} domain={domain} ownerToken={owner} onChanged={reload} report={data} />
       {!data.verified && !owner && <InlineVerify domain={domain} category={data.category?.slug ?? null} onVerified={reload} />}
 
-      <div className="panel">
-        <div className="row">
-          <b style={{ fontSize: 17 }}>{view.next ? `${view.next.name}까지 ${view.next.points.toFixed(1)}점` : "가장 높은 직급이에요"}</b>
-          <span className="small">{view.total.toFixed(1)} / 100</span>
-        </div>
-        <div className="bar" role="img" aria-label={`100점 중 ${view.total.toFixed(1)}점`}><i style={{ width: `${Math.min(100, view.total)}%` }} /></div>
-        <div className="ranks">{RANK_ORDER.map((r) => (r.id === view.rank ? <b key={r.id}>{r.name}</b> : <span key={r.id}>{r.name}</span>))}</div>
-      </div>
-
       {ins?.quote && (
         <blockquote className="quote">
           <p>“{ins.quote.sentence}”</p>
           <cite>AI 답변에서 그대로 · 질문 ‘{ins.quote.prompt}’</cite>
         </blockquote>
       )}
-
-      <div className="btns">
-        <ShareCard view={view} initial={initial} extra={extra} />
-      </div>
 
       {data.weekly?.thisWeek && (
         <section className="stack-sm" aria-labelledby="week">
@@ -329,22 +320,6 @@ function BrandWaiting({ gaveUp }: { gaveUp: boolean }) {
       <p className="small" style={{ margin: 0 }}>{gaveUp ? "예산 한도에 걸렸거나 늦어지고 있어요. 잠시 뒤 새로고침해 주세요." : "질문 3개를 묻고 답을 읽는 중이에요. 끝나면 이 화면에 바로 나와요."}</p>
     </section>
   );
-}
-
-/**
- * 화면 위쪽 기준 줄: 어떤 AI에, 질문 몇 개로, 답변 몇 개를 받아, 언제 잰 결과인지만.
- * 검색 횟수·모델 같은 측정 설정은 여기 쓰지 않고 측정 방법 페이지에 둔다 (2026-12-09 사용자 결정).
- */
-export function basisText(d: R): string {
-  const b = d.basis;
-  const parts = ["Claude API 기준"];
-  if (b?.prompts && b.answers) parts.push(`질문 ${b.prompts}개로 받은 답변 ${b.answers}개`);
-  else if (b?.prompts) parts.push(`질문 ${b.prompts}개`);
-  if (b?.scoreAnswers && b.scoreRuns && b.scoreRuns > 1) parts.push(`점수는 최근 ${b.scoreRuns}주 답변 ${b.scoreAnswers}개`);
-  const date = (d.measuredAt ?? "").slice(0, 10);
-  if (date) parts.push(`${date.slice(5).replace("-", "/")} 측정`);
-  parts.push("앱에서 물을 때와 다를 수 있어요");
-  return parts.join(" · ");
 }
 
 /** 예상도 "처음부터 지금까지": 점수 선 그래프 + 기록 줄 */

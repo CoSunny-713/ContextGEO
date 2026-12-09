@@ -97,7 +97,7 @@ export function drawCard(ctx: CanvasRenderingContext2D, v: View, initial: string
   ctx.fill();
   drawCharacter(ctx, v.rank, initial, L + 16, 190, 1.9);
   ctx.textAlign = "left";
-  const rows: [string, string][] = [["이름", v.who], ["업종", x.dept ?? "등록 전"], ["점수", `${v.total.toFixed(1)}점`]];
+  const rows: [string, string][] = [["이름", v.who], ["업종", x.dept ?? "등록 전"], ["직급", v.rankName]];
   rows.forEach(([k, val], i) => {
     const y = 250 + i * 82;
     ctx.fillStyle = MUTE;
@@ -113,14 +113,14 @@ export function drawCard(ctx: CanvasRenderingContext2D, v: View, initial: string
   ctx.fillStyle = INK;
   ctx.font = `700 76px ${SANS}`;
   let y = 600;
-  for (const l of v.title.split("\n").flatMap((t) => wrap(ctx, t, W))) {
+  for (const l of v.cardTitle.split("\n").flatMap((t) => wrap(ctx, t, W))) {
     ctx.fillText(l, L, y);
     y += 96;
   }
   ctx.fillStyle = "#333840";
   ctx.font = `500 32px ${SANS}`;
   y += 4;
-  for (const l of wrap(ctx, v.line, W).slice(0, 2)) {
+  for (const l of wrap(ctx, v.cardLine, W).slice(0, 2)) {
     ctx.fillText(l, L, y);
     y += 46;
   }
@@ -138,8 +138,7 @@ export function drawCard(ctx: CanvasRenderingContext2D, v: View, initial: string
   ctx.fillStyle = MUTE;
   ctx.font = `400 24px ${SANS}`;
   // 레드팀 2-7: 카드만 떠돌아도 범위가 보이게 (어떤 AI, 몇 개)
-  const n = x.prompts && x.answers ? ` · 질문 ${x.prompts}개 · 답변 ${x.answers}개` : "";
-  ctx.fillText(`Claude API 기준${n} · 앱 답변과 다를 수 있음`, L, S - 60);
+  ctx.fillText("Claude API 기준 · 앱 답변과 다를 수 있음", L, S - 60);
 
   // 도장
   ctx.save();
@@ -175,7 +174,7 @@ export function ShareCard({ view, initial, extra }: { view: View; initial: strin
 
   useEffect(() => {
     let alive = true;
-    fontsReady(`${view.who}${view.title}${view.line}${extra.quote ?? ""}${extra.dept ?? ""}AI 회사 직급 판정 이름 업종 점수`).then(() => {
+    fontsReady(`${view.who}${view.cardTitle}${view.cardLine}${extra.quote ?? ""}${extra.dept ?? ""}AI 회사 직급 판정 이름 업종 직급`).then(() => {
       const ctx = alive ? ref.current?.getContext("2d") : null;
       if (ctx) drawCard(ctx, view, initial, extra);
     });
@@ -226,7 +225,7 @@ export function ShareCard({ view, initial, extra }: { view: View; initial: strin
 
   return (
     <div className="card">
-      <canvas ref={ref} width={S} height={S} hidden={!open} role="img" aria-label={`${view.who} ${view.rankName}. ${view.line}`} />
+      <canvas ref={ref} width={S} height={S} hidden={!open} role="img" aria-label={`${view.who} ${view.rankName}. ${view.cardLine}`} />
       {!open ? (
         <button className="btn line" type="button" onClick={share}>내 직급 공유</button>
       ) : (

@@ -290,3 +290,8 @@ details.more[open] > summary { margin-bottom: 8px; }
 .todo-open { font: 600 13px/1.5 var(--sans); color: var(--mute); margin-top: 4px; }
 .todo-open::after { content: " ▾"; }
 .todo-item[open] .todo-open::after { content: " ▴"; }
+.pairs { margin: 0; display: grid; grid-template-columns: 1fr; gap: 2px; background: var(--surface); border-radius: var(--r12); padding: 12px 14px; }
+.pairs dt { font: 600 12px/1.5 var(--sans); color: var(--mute); }
+.pairs dt + dd + dt { margin-top: 8px; }
+.pairs dd { margin: 0; font-weight: 600; display: flex; flex-direction: column; gap: 2px; }
+.card-box.hero { padding: 20px; }

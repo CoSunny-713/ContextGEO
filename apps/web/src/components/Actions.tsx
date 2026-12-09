@@ -50,10 +50,7 @@ export function Actions({ actions, domain, ownerToken, onChanged, report }: { ac
   const row = (a: Action, i: number) => <ActionRow key={a.id} a={a} no={i + 1} report={report} ownerToken={ownerToken} onChanged={onChanged} />;
   return (
     <section className="stack" aria-labelledby="todo">
-      <div className="stack-sm">
-        <h2 className="t2" id="todo">먼저 할 일</h2>
-        <p className="sub" style={{ margin: 0 }}>화면을 다시 만들라는 얘기가 아니에요. 디자인은 두고, AI가 읽는 자리에 덧붙이는 일만 먼저 할 순서로 적었어요.</p>
-      </div>
+      <h2 className="t2" id="todo">먼저 할 일</h2>
       <ol className="todo">{top.map((a, i) => row(a, i))}</ol>
       {rest.length > 0 && (
         <details className="more">
@@ -70,7 +67,6 @@ export function Actions({ actions, domain, ownerToken, onChanged, report }: { ac
           <p className="small" style={{ margin: 0 }}>‘바로 확인’ 표시가 붙은 일은 사이트를 다시 읽기만 하면 반영돼요 (AI 호출 없음, 1시간에 3번). 나머지는 다음 측정에서 바뀌어요.</p>
         </div>
       )}
-      <p className="small" style={{ margin: 0 }}>이름이 이미 알려진 서비스는 남이 쓴 글이 대신 설명해 줘요. 그런 글이 아직 적을 때는 우리 페이지의 글자가 그 일을 해야 한다고 봐요(추론).</p>
     </section>
   );
 }
@@ -91,6 +87,12 @@ function ActionRow({ a, no, report, ownerToken, onChanged }: { a: Action; no: nu
         </summary>
         <div className="todo-body">
           {a.quote && <blockquote className="quote"><p>“{a.quote.text}”</p><cite>{a.quote.cite}</cite></blockquote>}
+          {a.pairs && (
+            <dl className="pairs">
+              <dt>우리가 쓰는 말</dt><dd>{a.pairs.ours}</dd>
+              <dt>AI가 찾는 말</dt><dd>{a.pairs.theirs.map((t) => <span key={t}>{t}</span>)}</dd>
+            </dl>
+          )}
           <ul className="tight">{a.steps.map((s) => <li key={s}>{s}</li>)}</ul>
           {a.pages && a.pages.length > 0 && (
             <ul className="todo-pages">

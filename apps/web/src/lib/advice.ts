@@ -38,6 +38,7 @@ export const BASIS = {
   crawl: { strength: "A", label: "Brave 검색 크롤러 규칙 (Googlebot이 못 읽는 페이지·noindex는 제외)", url: "https://safe.search.brave.com/help/brave-search-crawler" },
   factPage: { strength: "B", label: "Seer Interactive 고객 사례: 사실 정리 페이지 4곳 중 3곳 효과 (통제군 없음)", url: "https://www.seerinteractive.com/insights/llms.txt-vs-ai-info-page" },
   mentions: { strength: "A", label: "Ahrefs 7.5만 브랜드: AI 노출과 가장 상관 큰 요인은 웹상 언급 (상관, 인과 아님)", url: "https://ahrefs.com/blog/ai-overview-brand-correlation/" },
+  braveSubmit: { strength: "A", label: "Brave 검색 도움말: 사이트 주인이 URL 제출 양식으로 읽기를 요청할 수 있음", url: "https://safe.search.brave.com/help/brave-search-crawler" },
   // A가 아니다: 대상 페이지를 모델 입력에 미리 넣어 준 생성 단계 실험이라 실제 웹 검색 효과로 옮기는 건 추론 (2026-12-08 리서치 레드팀)
   geoPaper: { strength: "C", label: "GEO 논문(KDD 2024): 페이지를 AI에 미리 넣어 준 실험에서 인용구·통계·출처 추가 시 반영 증가. 실제 검색에서도 그런지는 추론", url: "https://arxiv.org/pdf/2311.09735v2.pdf" },
 } as const satisfies Record<string, Basis>;

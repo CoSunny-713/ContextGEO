@@ -10,8 +10,8 @@ import { DEMO } from "./demo";
 import { DemoSwitch, useDemoIndex } from "./demo/DemoSwitch";
 
 function route(path: string) {
-  const c = /^\/c\/([^/]+)\/?$/.exec(path);
-  if (c) return <Report domain={decodeURIComponent(c[1]!)} />;
+  const c = /^\/c\/([^/]+)(\/detail)?\/?$/.exec(path);
+  if (c) return <Report domain={decodeURIComponent(c[1]!)} detail={!!c[2]} />;
   switch (path) {
     case "/claim": return <Claim />;
     case "/verify": return <Verify />;
