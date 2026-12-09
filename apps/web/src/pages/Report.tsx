@@ -181,7 +181,7 @@ export function Report({ domain, detail = false }: { domain: string; detail?: bo
         <h2 className="t2" id="detail">근거 자료</h2>
         {s && (
           <details>
-            <summary>점수 계산 {s.total.toFixed(1)} / 100</summary>
+            <summary>점수 계산</summary>
             <table className="ev">
               <thead><tr><th>항목</th><th className="n">근거</th><th className="n">점수</th></tr></thead>
               <tbody>
