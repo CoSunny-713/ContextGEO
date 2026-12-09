@@ -12,7 +12,7 @@
  * 사용 (저장소 루트):
  *   pnpm exec tsx scripts/demo/site-fixture.ts --site tools/pilot/sites/doppia.json \
  *     --snapshot <site_*.json> --pages <baseline_*_pc.json> \
- *     --run "claude|<results.jsonl>|검색 최대 1회" [--run "openai|<results_openai.jsonl>|..."] --out apps/web/src/demo/fixture.json
+ *     --run "claude|<results.jsonl>|12-08 기준 측정" [--run "openai|<results_openai.jsonl>|..."] --out apps/web/src/demo/fixture.json
  * 실측 데이터는 저장소에 넣지 않는다 (공개 저장소). 출력 파일은 .gitignore 대상.
  */
 import fs from "node:fs";
@@ -185,7 +185,7 @@ async function buildView(main: ReturnType<typeof readRun>, others: ReturnType<ty
   report.sourceGap = { runId: mainRun, answers, competitors: site.competitors.map((c) => c.name), entries, own, checked: [...checks.keys()].length, checkedAt: sqlTime(main.finishedAt) };
 
   // 화면 기준 줄: 서비스 문구는 현재 사양(검색 3회)을 말하므로 이 측정의 실제 조건으로 바꾼다
-  if (report.basis) report.basis.text = `${main.engine === "claude" ? "Claude" : "ChatGPT"} API 기준 (웹 검색 답변당 최대 ${main.searchMax ?? "?"}회) · AI 생성 답변 분석 · 앱에서 직접 물을 때와 다를 수 있음`;
+  if (report.basis) report.basis.text = `${main.engine === "claude" ? "Claude" : "ChatGPT"} API 기준 · AI 생성 답변 분석 · 앱에서 직접 물을 때와 다를 수 있음`;
   if (report.label) report.label = report.basis?.text ?? report.label;
 
   // ── 자동 점검 밖에서 같이 본 것 (코드로 센 값만. 해석은 화면에서 '추론' 표시) ──

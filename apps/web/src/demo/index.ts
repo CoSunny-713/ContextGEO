@@ -87,7 +87,3 @@ export function demoOpening(): { question: string; names: [string, string, strin
 export function engineName(r: DemoRun): string {
   return r.engine === "openai" ? "ChatGPT API" : "Claude API";
 }
-export function runLine(r: DemoRun): string {
-  const [y, m, d] = r.date.split("-");
-  return `${engineName(r)} · ${r.model} · 웹 검색 답변당 최대 ${r.searchMax ?? "?"}회 · ${y}년 ${Number(m)}월 ${Number(d)}일 측정`;
-}

@@ -132,3 +132,13 @@ Claude 웹 검색 공식 문서 확인 (https://platform.claude.com/docs/en/agen
   - 업종 질문만, 격주 자동 (`everyWeeks: 2`). 이름 질문·정확도는 Claude만.
   - 예산은 따로: Budget DO 안에 엔진별 장부(Claude는 기존 키 그대로). 기본 하루 $0.5·월 $2. 업종 1개 20답변 최악 ≈ $0.67 (예약 $0.0335/답변) → 충전 $5로 격주 업종 1개 약 3~4달 [계산·가정]. 판정 비용은 Claude 예산.
   - 키: Worker Secret `GEO_OPENAI_KEY` (없으면 ChatGPT 측정 안 함). 파일럿도 `GEO_OPENAI_KEY`.
+
+## 2026-12-09 결과 화면: 측정 설정 표시 줄이기, 할 일 제안 방식 변경
+- [결정] 사용자: 결과 화면에서 "웹 검색 답변당 최대 N회"를 뺀다. 2026-12-08 리서치 레드팀이 넣은 표시였으나, 보는 사람에게 필요한 건 어떤 AI에·질문 몇 개로·답변 몇 개를·언제 쟀는지까지라는 판단. 검색 횟수·모델은 측정 방법 페이지(`pages/Method.tsx`)에 그대로 둔다. `BASIS_LABEL.text`, 화면 위 기준 줄, 엔진 비교 표 아래 문장에서 삭제.
+- 다른 서비스의 공개 문서 (2026-12-09 열람):
+  - Peec AI: visibility = 브랜드가 언급된 응답 수 ÷ 전체 응답 수, 추적하는 프롬프트 전체 기준 (https://docs.peec.ai/metrics/brand-metrics/visibility). 대시보드 위쪽 필터는 기간·모델·국가·태그·주제 (https://docs.peec.ai/understanding-your-performance). 답변당 검색 횟수 같은 실행 설정 표시는 문서에서 못 봤다.
+  - Profound: 프롬프트를 매일 답변 엔진에 보내고 응답 중 브랜드가 포함된 비율을 visibility score로 (https://docs.tryprofound.com/answer-engine-insights/about, 2026-10-27 저장본). 실행 설정 표시는 문서에서 못 봤다.
+- [결정] 사용자: 처방이 "페이지 UI를 뜯어고치라"로 읽힌다 → `lib/prescribe.ts`를 `lib/actions.ts`로 교체. 할 일을 한 목록으로 묶고 순서를 코드로 고정(읽기 차단 → 이름 → 밖에서 언급 → 페이지에 덧붙이기 → 틀린 정보 → 참고). 페이지 쪽 할 일은 첫 화면 문구·디자인을 건드리지 않는 자리(title·meta description, FAQ, 요금 칸, 구조화 데이터, 따로 만드는 글)에 덧붙이는 일로만 쓴다.
+  - 묶는 방식은 Peec Actions 문서를 참고: 사이트 읽기 문제 / 자기 페이지 개선 / 밖에서 언급 / 틀린 정보 바로잡기로 나누고 근거("Why this matters")를 붙임 (https://docs.peec.ai/get-inspired-by-actions). 우리는 영향 크기 등급을 붙이지 않는다: 그 등급을 계산할 데이터가 없다 [미확인이라 표시 안 함].
+  - "이름이 알려진 서비스는 남이 쓴 글이 대신 설명해 준다"는 문장은 [추론]으로 표시. 근거는 `BASIS.mentions`(Ahrefs 상관 분석)뿐이고 인과는 아니다.
+- 화면 순서: 직급 카드 → 기준 한 줄 → 누가 나왔나(막대) → 어디서 막혔나 → 먼저 할 일(위 3개만 펼침) → 직급 막대·공유 → 근거 자료(검색어·검색 결과 사이트·인용 사이트·이름 질문·출처 글 점검·엔진 비교·승진 사다리는 여기로 접음).

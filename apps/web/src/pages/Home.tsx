@@ -4,7 +4,6 @@ import { Breakable, Character, initialOf } from "../components/Character";
 import { Turnstile } from "../components/Turnstile";
 import { openingSeen, pickOpening, type Opening } from "../lib/openings";
 import { DEMO, demoOpening } from "../demo";
-import { DemoBar } from "../demo/DemoBar";
 import { revealStore } from "../lib/reveal";
 import { Link, navigate } from "../router";
 
@@ -85,7 +84,6 @@ export function Home() {
 
   return (
     <div className="night">
-      <DemoBar dark />
       <div className="wrap">
         <header>
           <span className="logo">Context GEO</span>
@@ -141,7 +139,6 @@ function Judging({ domain, result }: { domain: string; result: Screening | null 
   };
   return (
     <div className="sheet">
-      <DemoBar />
       <header className="masthead"><Link to="/" className="logo">Context GEO</Link></header>
       <main>
         <div className="card-box">

@@ -256,11 +256,37 @@ code, .mono { font-family: ui-monospace, monospace; font-size: 13px; background:
 table.ev td.us { font-weight: 700; }
 
 /* 회사 전용 미리보기 띠 (VITE_DEMO 빌드만). 화면 위에 어떤 측정인지 늘 보이게, 본문보다 조용하게 */
-.demobar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 10px 24px; font-size: 13px; line-height: 1.5; color: var(--ink2); background: var(--surface); border-bottom: 1px solid var(--line); }
-.demobar b { color: var(--ink); font-weight: 700; }
-.demobar select { font: inherit; color: inherit; background: var(--white); border: 1px solid var(--line); border-radius: 8px; padding: 2px 6px; }
-.demobar-sub { flex-basis: 100%; color: var(--mute); font-size: 12px; }
-.demobar.dark { background: var(--dark-panel); border-bottom-color: var(--dark-line); color: var(--dark-ink2); }
-.demobar.dark b { color: var(--dark-ink); }
-.demobar.dark .demobar-sub { color: var(--dark-mute); }
-.demobar.dark select { background: var(--dark); border-color: var(--dark-line); }
+
+/* 누가 나왔나: 이름 | 막대 | 값. 우리만 브랜드 색 */
+.who { list-style: none; padding: 0; margin: 6px 0 0; display: grid; grid-template-columns: minmax(64px, max-content) minmax(0, 1fr) auto; gap: 10px 10px; align-items: center; font-size: 15px; }
+.who li { display: contents; }
+.who-n { overflow-wrap: anywhere; }
+.who-me { font: 600 12px var(--sans); color: var(--mute); }
+.who-t { display: block; height: 14px; background: var(--surface); border-radius: 4px; }
+.who-t i { display: block; height: 100%; min-width: 2px; border-radius: 4px; background: #9aa0a8; }
+.who-v { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--ink2); }
+.who li.us .who-n, .who li.us .who-v { font-weight: 700; color: var(--ink); }
+.who li.us .who-t i { background: var(--brand); }
+
+/* 먼저 할 일 */
+.todo { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.todo-item { background: var(--white); border: 0; border-radius: var(--r16); box-shadow: var(--shadow); padding: 0; }
+.todo-item:last-of-type { border-bottom: 0; }
+.todo-item > summary { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; align-items: start; padding: 14px 16px; min-height: 0; font-weight: 400; }
+.todo-no { width: 24px; height: 24px; border-radius: 12px; background: var(--ink); color: #fff; font: 700 13px/24px var(--sans); text-align: center; }
+.todo-head { display: flex; flex-direction: column; gap: 2px; }
+.todo-head b { font: 700 16px/1.45 var(--sans); }
+.todo-group { font: 600 12px/1.5 var(--sans); color: var(--mute); }
+.todo-why { font-size: 14px; line-height: 1.5; color: var(--ink2); }
+.todo-body { display: flex; flex-direction: column; gap: 10px; padding: 0 16px 16px 50px; font-size: 14px; line-height: 1.6; }
+.todo-body .tight li + li { margin-top: 4px; }
+.todo-pages { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.todo-pages li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding-top: 10px; border-top: 1px solid var(--line); }
+.todo-pages a { font-weight: 600; overflow-wrap: anywhere; }
+details.more { border: 0; padding: 0; }
+details.more > summary { color: var(--ink2); }
+details.more[open] > summary { margin-bottom: 8px; }
+.demoswitch select { font: inherit; }
+.todo-open { font: 600 13px/1.5 var(--sans); color: var(--mute); margin-top: 4px; }
+.todo-open::after { content: " ▾"; }
+.todo-item[open] .todo-open::after { content: " ▴"; }
