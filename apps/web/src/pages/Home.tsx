@@ -106,6 +106,7 @@ export function Home() {
         </div>
         <div className="foot">
           <span>화면 속 회사는 지어낸 예시예요 · Claude API로 측정</span>
+          <Link to="/ready">AI 비서 점검</Link>
           <Link to="/method">측정 방법</Link>
           <Link to="/privacy">개인정보 처리방침</Link>
         </div>

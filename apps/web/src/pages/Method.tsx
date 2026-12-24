@@ -21,6 +21,7 @@ export function Method() {
           <tr><th>진단</th><td>답변마다 어디서 막혔는지 코드로 나눕니다: 검색 없이 답함 → 검색했지만 우리 페이지가 결과에 없음 → 결과엔 있었지만 답변에 안 씀 → 이름은 나왔지만 추천 목록엔 없음 → 추천됨. AI가 실제로 쓴 검색어와 검색 결과 사이트를 그대로 보여줍니다.</td></tr>
           <tr><th>범위</th><td>최근 {MEASUREMENT_SPEC.rollingRuns}회 측정을 합칩니다. 같은 질문을 반복한 답변은 서로 비슷하게 나와서, 그만큼 표본을 적게 쳐서(질문 단위 묶음 보정, 상관 하한 {MEASUREMENT_SPEC.iccFloor} 임시값) Wilson 95% 범위를 넓힙니다. 총점 범위는 질문 단위 부트스트랩입니다. 지난주와의 차이가 범위 안이면 "비슷해요"로 표시합니다.</td></tr>
           <tr><th>기본기</th><td>점수 항목 {DOCS_SCORED_COUNT}개(AI 검색 봇 허용, 색인 허용, 가격·대상·기능 글자, AI가 인용한 외부 사이트 등장) × {(m.docs.weight / DOCS_SCORED_COUNT).toFixed(2)}점. 수치·외부 출처 2개는 근거가 약해 참고로만 보여줍니다.</td></tr>
+          <tr><th>AI 비서 점검</th><td>상품이나 요금 페이지 하나를 AI 없이 규칙으로 읽습니다. 가격, 배송, 반품 조건, 후기 수가 글자로 있는지와 사이트에 비서용 파일이 있는지를 봅니다. 총점과 직급에는 넣지 않습니다. 각 항목이 AI의 선택을 바꾸는지는 아직 시험 전입니다. 입구 표는 사람이 출처를 읽고 채우며 확인한 날짜를 함께 적습니다.</td></tr>
           <tr><th>이름 대조</th><td>한글 이름은 앞뒤가 다른 한글 글자로 이어지면 다른 단어로 봅니다 (조사는 허용). 업종 이름이나 질문에 나오는 흔한 말은 이름·별칭으로 쓸 수 없고, 별칭은 소유를 확인한 회사만 씁니다.</td></tr>
           <tr><th>배점</th><td>기본기 {m.docs.weight} · 발견도 {m.discovery.weight} · 추천도 {m.recommendation.weight} · 인용도 {m.citation.weight} = 100. 정확도는 총점에 넣지 않습니다.</td></tr>
           <tr><th>만점 기준</th><td>발견도 {Math.round(m.discovery.fullAt * 100)}% · 추천도 {Math.round(m.recommendation.fullAt * 100)}% · 인용도 {Math.round(m.citation.fullAt * 100)}%에서 만점. 임시값이며, 카테고리 선두 서비스의 실측값으로 보정한 뒤 분기 동안 고정합니다.</td></tr>

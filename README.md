@@ -6,6 +6,8 @@
 - 점수: 서류 10 · 발견도 30 · 추천도 20 · 정확도 25 · 인용도 15, 질문 단위 부트스트랩 오차
 - 스택: React + TypeScript, Cloudflare Workers / Workflows / D1 / Durable Objects
 
+- AI 비서 점검(`/ready`): 상품·요금 페이지가 글자로 읽히는지 규칙으로 확인하고, 비서별 입구를 출처·확인 날짜와 함께 보여준다. AI 호출 없음, 점수와 무관. 입구 표는 `packages/core/src/entrances.ts`에서 고친다.
+
 ## 개발
 ```
 pnpm install

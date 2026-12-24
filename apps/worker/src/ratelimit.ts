@@ -11,6 +11,7 @@ export const RATE_RULES = {
   registerPerIp: { limit: 5, windowSec: 3600 },
   siteVerifyPerDomain: { limit: 10, windowSec: 3600 },
   rescreenPerDomain: { limit: 3, windowSec: 3600 }, // 등록 전 "고쳤어요, 다시 확인": 도메인당 1시간 3회 (AI 호출 0, 사이트 읽기만)
+  readinessPerSite: { limit: 10, windowSec: 3600 }, // AI 비서 점검: 사이트당 1시간 10회 (AI 호출 0, 한 번에 최대 4쪽 읽기)
   // 이름 질문(유료) 시작: 사이트(등록 도메인 단위)당 주 3회 = 첫 확인 + 정답 첫 저장 + 정확도 다시 묻기.
   // 회사 id가 아니라 사이트로 세므로 삭제 후 재등록, 서브도메인 돌려쓰기로 다시 열리지 않는다 (리뷰 H3·L3, 11-30)
   brandPerSite: { limit: 3, windowSec: 7 * 24 * 3600 },

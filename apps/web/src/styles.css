@@ -254,3 +254,16 @@ code, .mono { font-family: ui-monospace, monospace; font-size: 13px; background:
 .chip-btn { border: 0; cursor: pointer; }
 .chip-btn:disabled { opacity: .6; cursor: progress; }
 table.ev td.us { font-weight: 700; }
+
+/* AI 비서 점검 (12-25) */
+.seg { border: 0; margin: 0; padding: 4px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--surface); border-radius: var(--r12); }
+.seg input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.seg span { display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 9px; font: 600 15px var(--sans); color: var(--mute); cursor: pointer; }
+.seg input:checked + span { background: var(--white); color: var(--ink); box-shadow: var(--shadow); }
+.seg input:focus-visible + span { outline: 3px solid var(--brand); outline-offset: 2px; }
+.found { font-size: 14px; color: var(--ink2); background: var(--surface); border-radius: 8px; padding: 4px 8px; margin-top: 4px; overflow-wrap: anywhere; }
+.door { flex: 1; }
+.door-note { margin: 0 0 8px; }
+.act details:last-of-type { border-bottom: 0; padding-bottom: 0; }
+.act summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: 0 3px 3px 10px; border: solid var(--mute); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.act details[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }

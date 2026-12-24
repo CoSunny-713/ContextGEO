@@ -5,12 +5,14 @@ import { Verify } from "./pages/Verify";
 import { Manage } from "./pages/Manage";
 import { Method } from "./pages/Method";
 import { Privacy } from "./pages/Privacy";
+import { Ready } from "./pages/Ready";
 import { Link, usePath } from "./router";
 
 function route(path: string) {
   const c = /^\/c\/([^/]+)\/?$/.exec(path);
   if (c) return <Report domain={decodeURIComponent(c[1]!)} />;
   switch (path) {
+    case "/ready": return <Ready />;
     case "/claim": return <Claim />;
     case "/verify": return <Verify />;
     case "/manage": return <Manage />;
@@ -28,6 +30,7 @@ export function App() {
       <header className="masthead">
         <Link to="/" className="logo">Context GEO</Link>
         <nav aria-label="주요 메뉴">
+          <Link to="/ready">AI 비서 점검</Link>
           <Link to="/method">측정 방법</Link>
           <Link to="/claim">회사 등록</Link>
         </nav>
