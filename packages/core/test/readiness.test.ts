@@ -24,6 +24,16 @@ describe("가격", () => {
   it("스크립트 안의 숫자는 세지 않는다", () => expect(item(page("<script>var p='29,900원'</script>"), "price").status).toBe("fail"));
 });
 
+describe("한 줄로 보여 줄 값", () => {
+  it.each([
+    ["price", "<b>판매가 29,900원</b>", "29,900원"],
+    ["shipping", "<p>배송비 3,000원, 2일 뒤 도착</p>", "배송비 3,000원"],
+    ["refund", "<p>받은 날부터 7일 이내 반품 가능</p>", "7일 이내 반품"],
+    ["reviews", "<p>후기( 1,284 )</p>", "1,284개"],
+  ] as const)("%s", (id, html, want) => expect(item(page(html), id).value).toBe(want));
+  it("못 찾으면 값이 없다", () => expect(item(page(""), "price").value).toBeUndefined());
+});
+
 describe("화면에 없는 글자", () => {
   // 실제 원두 가게 상품 페이지에서 주석 속 옛 가격 "66000 원"이 가격으로 잡혔다 (2026-12-25 확인)
   it("HTML 주석 속 글자는 세지 않는다", () => expect(item(page("<!-- <b>66000 원</b> --><p>후기</p>"), "price").status).toBe("fail"));

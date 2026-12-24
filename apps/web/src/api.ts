@@ -112,7 +112,7 @@ export interface Report {
 }
 
 /** AI 비서 점검 (점수와 무관, AI 호출 0) */
-export interface ReadinessItem { id: "bots" | ReadItemId; status: CheckStatus; detail: string; evidence?: string; reference?: boolean }
+export interface ReadinessItem { id: "bots" | ReadItemId; status: CheckStatus; detail: string; value?: string; evidence?: string; reference?: boolean }
 export interface Readiness {
   domain: string;
   kind: ShopKind;

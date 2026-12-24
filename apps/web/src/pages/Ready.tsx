@@ -2,11 +2,14 @@ import { useCallback, useState } from "react";
 import { ENTRANCES, isStale, ROUTE_STATUS_LABEL, type RouteStatus } from "@geo/core/src/entrances";
 import { api, explainError, type Readiness } from "../api";
 import { Turnstile } from "../components/Turnstile";
-import { addition, explainFetchError, ITEM_TITLE, PAGE_FROM, signalNote } from "../lib/readiness";
+import { explainFetchError, FACT_LABEL, fixes, headline, ITEM_TITLE, PAGE_FROM, signalNote } from "../lib/readiness";
 
 const CHIP: Record<RouteStatus, string> = { open: "chip ok", business: "chip warn", partner: "chip", none: "chip", unknown: "chip" };
 
-/** AI 비서 점검: 위는 상품 페이지 읽히기(서버 규칙), 아래는 비서별 입구 지도(사람이 확인한 표). 총점·직급과 무관. */
+/**
+ * AI 비서 점검. 휴대폰 한 화면에서 끝나야 한다 (12-25 사용자: 길면 내리다 안 읽는다):
+ * 결론 한 문장 → 읽힌 값과 빈칸 → 지금 할 일 하나. 나머지는 전부 접는다. 총점·직급과 무관.
+ */
 export function Ready() {
   const [url, setUrl] = useState("");
   const [kind, setKind] = useState<Readiness["kind"]>("shop");
@@ -33,11 +36,13 @@ export function Ready() {
     }
   }
 
+  if (result && !result.fetchError) return <Result r={result} onReset={() => setResult(null)} />;
+
   return (
     <>
       <div className="stack-sm">
         <h1 className="t1">{"AI 비서가 우리 가게에서\n장을 볼 수 있을까?"}</h1>
-        <p className="sub">가격, 배송, 반품이 글자로 읽히는지 확인해요.</p>
+        <p className="sub">AI 눈에 상품 정보가 보이는지 확인해요.</p>
       </div>
       <form onSubmit={submit}>
         <fieldset className="seg">
@@ -52,79 +57,98 @@ export function Ready() {
         <button className="btn" type="submit" disabled={busy}>{busy ? "읽고 있어요" : "점검하기"}</button>
       </form>
       {error && <p className="alert" role="alert">{error}</p>}
-      {result && <Result r={result} />}
-      <Entrances signals={result && !result.fetchError ? result.signals : null} />
+      {result?.fetchError && <p className="alert" role="alert">{explainFetchError(result.fetchError)}</p>}
+      <div className="more"><Entrances signals={null} /></div>
     </>
   );
 }
 
-function Result({ r }: { r: Readiness }) {
-  const todo = r.items.flatMap((i) => { const a = addition(i, r.kind); return a ? [{ id: i.id, ...a }] : []; });
+function CopyLine({ text }: { text: string }) {
+  const [state, setState] = useState<"idle" | "done" | "failed">("idle");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState("done");
+    } catch {
+      setState("failed");
+    }
+  };
   return (
-    <section className="stack" aria-live="polite">
-      <div className="stack-sm">
-        <h2 className="t2">이렇게 읽혔어요</h2>
-        <p className="small">{r.fetchError ? "" : `${PAGE_FROM[r.page.from](r.kind)} `}<span className="mono-host">{r.page.url}</span></p>
-      </div>
-      {r.fetchError ? <p className="alert" role="alert">{explainFetchError(r.fetchError)}</p> : (
-        <>
-          <div>
-            {r.items.map((i) => (
-              <div className="ck" key={i.id}>
-                <span className={i.status === "pass" ? "o" : "u"} aria-label={i.status === "pass" ? "찾음" : i.status === "fail" ? "못 찾음" : "모름"}>{i.status === "pass" ? "○" : i.status === "fail" ? "–" : "?"}</span>
-                <div>
-                  <b>{ITEM_TITLE[i.id]}</b>
-                  <div className="small">{i.detail}</div>
-                  {i.evidence && <div className="found">“{i.evidence}”</div>}
-                </div>
-              </div>
-            ))}
-          </div>
-          {todo.length > 0 && (
-            <div className="panel">
-              <h2 className="t2">글로 보태면 좋은 것 {todo.length}개</h2>
-              {todo.map((t) => (
-                <div key={t.id}><p className="rx-where">{ITEM_TITLE[t.id]} · {t.where}</p><div>{t.text}</div></div>
-              ))}
-            </div>
-          )}
-          <p className="basis">글자로 읽힌다고 AI가 꼭 고른다는 뜻은 아니에요. 어떤 정보가 선택을 바꾸는지는 아직 시험 중이에요. 이미지 속 글자와 화면이 열린 뒤에 채워지는 글자는 못 찾은 것으로 나와요. 화면을 보는 비서라면 읽을 수도 있어요.</p>
-        </>
-      )}
-    </section>
+    <>
+      <p className="copy-line" data-testid="copy-line">{text}</p>
+      <button className="btn" type="button" onClick={copy}>{state === "done" ? "복사했어요" : state === "failed" ? "길게 눌러 복사해 주세요" : "문장 복사"}</button>
+    </>
   );
 }
 
+function Result({ r, onReset }: { r: Readiness; onReset: () => void }) {
+  const [first, ...rest] = fixes(r);
+  const facts = r.items.filter((i) => FACT_LABEL[i.id]);
+  return (
+    <>
+      <h1 className="t1" aria-live="polite">{headline(r)}</h1>
+      <ul className="tag" aria-label={`AI가 읽은 ${r.kind === "shop" ? "상품" : "요금"} 정보`}>
+        {facts.map((i) => (
+          <li key={i.id} data-status={i.status}>
+            <span>{i.id === "refund" && r.kind === "service" ? "해지" : FACT_LABEL[i.id]}</span>
+            <b>{i.status === "pass" ? i.value ?? "읽혀요" : i.status === "fail" ? "안 보여요" : "확인 못 했어요"}</b>
+          </li>
+        ))}
+      </ul>
+      {first && (
+        <section className="now">
+          <h2 className="t2">{first.title}</h2>
+          <p className="small">{first.how}</p>
+          {first.copy && <CopyLine text={first.copy} />}
+        </section>
+      )}
+      <div className="more">
+        {rest.length > 0 && (
+          <details>
+            <summary><span className="door">다음에 할 일 {rest.length}개</span></summary>
+            {rest.map((f) => <div className="next" key={f.id}><b>{f.title}</b><div className="small">{f.how}</div>{f.copy && <div className="found">{f.copy}</div>}</div>)}
+          </details>
+        )}
+        <Entrances signals={r.signals} />
+        <details>
+          <summary><span className="door">근거 보기</span></summary>
+          <p className="small">{PAGE_FROM[r.page.from](r.kind)} <span className="mono-host">{r.page.url}</span></p>
+          {r.items.map((i) => (
+            <div className="next" key={i.id}><b>{ITEM_TITLE[i.id]}</b><div className="small">{i.detail}</div>{i.evidence && <div className="found">“{i.evidence}”</div>}</div>
+          ))}
+          <p className="small">어떤 정보가 AI의 선택을 바꾸는지는 아직 시험 중이라, 할 일 순서는 우리 판단이에요. 이미지 속 글자와 화면이 열린 뒤에 채워지는 글자는 안 보이는 것으로 나와요. 화면을 보는 비서라면 읽을 수도 있어요.</p>
+        </details>
+      </div>
+      <p className="basis">잘 읽힌다고 꼭 추천되는 건 아니에요. <button type="button" className="linkish" onClick={onReset}>다른 페이지 점검</button></p>
+    </>
+  );
+}
+
+/** 비서별 들어가는 길. 접힌 줄 하나 → 비서 네 줄 → 그 비서의 길. */
 function Entrances({ signals }: { signals: Readiness["signals"] | null }) {
   const now = Date.now();
   return (
-    <section className="stack">
-      <div className="stack-sm">
-        <h2 className="t2">비서마다 들어가는 문이 달라요</h2>
-        <p className="small">공식 안내와 기사를 직접 읽고 정리했어요. 들어가는 길이 있다는 뜻이고, 추천해 준다는 뜻은 아니에요.</p>
-      </div>
+    <details>
+      <summary><span className="door">비서마다 들어가는 길</span></summary>
       {ENTRANCES.map((a) => (
-        <div className="act" key={a.id}>
-          <h3 className="rx-what">{a.name}</h3>
-          <p className="small door-note">{a.note}</p>
-          {a.routes.map((r) => {
-            const note = signals && r.signal ? signalNote(r.signal, signals) : null;
+        <details className="inner" key={a.id}>
+          <summary><span className="door">{a.name}</span><span className={CHIP[a.headline]}>{ROUTE_STATUS_LABEL[a.headline]}</span></summary>
+          <p className="small">{a.note}</p>
+          {a.routes.map((route) => {
+            const note = signals && route.signal ? signalNote(route.signal, signals) : null;
             return (
-              <details key={r.id} open={note !== null}>
-                <summary><span className="door">{r.name}</span><span className={CHIP[r.status]}>{ROUTE_STATUS_LABEL[r.status]}</span></summary>
-                <div className="stack-sm">
-                  {note && <b>{note}</b>}
-                  <span>{r.what}</span>
-                  {r.unverified && <span className="small">미확인: {r.unverified}</span>}
-                  <span className="small">{r.checkedOn} 확인{isStale(r.checkedOn, now) ? " (30일이 지나 다시 확인이 필요해요)" : ""} · {r.sources.map((s, i) => (
-                    <span key={s.url}>{i > 0 && ", "}<a href={s.url} target="_blank" rel="noopener noreferrer">{s.label}</a>{s.kind === "official" ? "" : s.kind === "press" ? " (기사)" : " (비공식)"}</span>
-                  ))}</span>
-                </div>
-              </details>
+              <div className="next" key={route.id}>
+                <b>{route.name} · {ROUTE_STATUS_LABEL[route.status]}</b>
+                {note && <div className="found">{note}</div>}
+                <div className="small">{route.what}{route.unverified && ` 미확인: ${route.unverified}`}</div>
+                <div className="small">{route.checkedOn} 확인{isStale(route.checkedOn, now) ? " (30일이 지나 다시 확인이 필요해요)" : ""} · {route.sources.map((s, i) => (
+                  <span key={s.url}>{i > 0 && ", "}<a href={s.url} target="_blank" rel="noopener noreferrer">{s.label}</a>{s.kind === "official" ? "" : s.kind === "press" ? " (기사)" : " (비공식)"}</span>
+                ))}</div>
+              </div>
             );
           })}
-        </div>
+        </details>
       ))}
-    </section>
+    </details>
   );
 }

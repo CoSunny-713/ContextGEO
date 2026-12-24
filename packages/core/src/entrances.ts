@@ -23,7 +23,7 @@ export interface EntranceRoute {
   /** 사이트 점검 결과로 채워지는 길 */
   signal?: "poppy" | "kakao";
 }
-export interface Assistant { id: string; name: string; note: string; routes: EntranceRoute[] }
+export interface Assistant { id: string; name: string; note: string; /** 접힌 줄에 보일 상태: 작은 가게 기준으로 가장 가까운 길 */ headline: RouteStatus; routes: EntranceRoute[] }
 
 const ON = "2026-12-25";
 const MUSE_DOCS: RouteSource = { label: "Muse 연결 안내", url: "https://platform.muse.ai/docs", kind: "official" };
@@ -33,7 +33,7 @@ const HEARTS: RouteSource = { label: "바이라인네트워크 (12-22)", url: "h
 
 export const ENTRANCES: Assistant[] = [
   {
-    id: "muse", name: "Meta Muse", note: "12월 10일 한국 출시",
+    id: "muse", name: "Meta Muse", note: "12월 10일 한국 출시", headline: "open",
     routes: [
       { id: "muse_web", name: "그냥 찾아오기", status: "open", what: "Muse는 등록 없이도 웹사이트를 직접 열어 봐요. 그래서 읽히는 페이지가 먼저예요.", sources: [MUSE_DOCS], checkedOn: ON },
       {
@@ -47,7 +47,7 @@ export const ENTRANCES: Assistant[] = [
     ],
   },
   {
-    id: "kakao_hearts", name: "카카오 하츠", note: "12월 29일부터 일부 이용자만 비공개 시험",
+    id: "kakao_hearts", name: "카카오 하츠", note: "12월 29일부터 일부 이용자만 비공개 시험", headline: "none",
     routes: [
       { id: "hearts_direct", name: "하츠에 바로 등록", status: "none", what: "가게가 들어가는 길은 아직 공개되지 않았어요.", sources: [HEARTS], checkedOn: ON },
       {
@@ -59,7 +59,7 @@ export const ENTRANCES: Assistant[] = [
     ],
   },
   {
-    id: "modu", name: "모두의 AI", note: "12월 15일 출시. 에이닷올, 톡톡박사, 이음큐브",
+    id: "modu", name: "모두의 AI", note: "12월 15일 출시. 에이닷올, 톡톡박사, 이음큐브", headline: "partner",
     routes: [
       { id: "modu_toktok", name: "톡톡박사 (카카오)", status: "partner", what: "카카오 툴즈와 제휴사 서비스가 연결돼 있어요. 누구나 신청하는 창구는 못 찾았어요.", sources: [{ label: "카카오 발표 (12-14)", url: "https://www.kakaocorp.com/page/detail/12228", kind: "official" }], checkedOn: ON },
       { id: "modu_playmcp", name: "카카오 PlayMCP", status: "open", what: "개발자가 도구(MCP 서버)를 만들어 올리고 심사를 받아요. 가게보다는 앱이나 서비스에 맞아요.", unverified: "여기 올린 도구가 톡톡박사에도 나오는지는 확인하지 못했어요.", sources: [{ label: "PlayMCP 안내", url: "https://playmcp.kakao.com/llms.txt", kind: "official" }], checkedOn: ON },
@@ -68,7 +68,7 @@ export const ENTRANCES: Assistant[] = [
     ],
   },
   {
-    id: "pickle", name: "피클", note: "브라우저를 직접 조작하는 비서",
+    id: "pickle", name: "피클", note: "브라우저를 직접 조작하는 비서", headline: "none",
     routes: [
       { id: "pickle_register", name: "가게 등록", status: "none", what: "가게가 신청하는 창구를 못 찾았어요. 포피 표준에 참여해 기업 연결을 넓힐 계획이라고 해요.", unverified: "피클이 poppy.json을 지금 읽는지는 확인하지 못했어요.", sources: [{ label: "Sierra 블로그", url: "https://sierra.ai/kr/blog/pickle-joins-poppy", kind: "other" }, { label: "전자신문 (12-17)", url: "https://etnews.com/20261217000287", kind: "press" }], checkedOn: ON },
     ],

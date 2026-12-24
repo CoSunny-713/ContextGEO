@@ -11,6 +11,8 @@ export interface ReadItem {
   id: ReadItemId;
   status: "pass" | "fail" | "unknown";
   detail: string;
+  /** 한 줄로 보여 줄 값: "18,000원", "7일 이내 반품" */
+  value?: string;
   /** 페이지에서 실제로 찾은 글자 (사람이 맞는지 눈으로 확인하게) */
   evidence?: string;
   /** 참고 항목: 못 찾아도 할 일로 권하지 않는다 */
@@ -68,7 +70,7 @@ const PRICE = /(?:₩\s*|\$\s?)\d[\d,.]*|\d+\s*만\s*(?:\d+\s*천)?\s*원|\d{1,3
 /** 배송비·적립금·쿠폰·무료배송 기준액은 상품 가격이 아니다 */
 const NOT_PRICE_BEFORE = /(배송비|배송료|적립금?|포인트|쿠폰|최소)\s*:?\s*$/;
 const NOT_PRICE_AFTER = /^\s*(이상|이하|미만|초과|적립|할인|쿠폰|구매\s*시)/;
-const SHIPPING = /무료\s*배송|배송[비료]\s*(?:는|은|:)?\s*(?:무료|₩?\s*\d)|(?:당일|익일)\s*(?:발송|출고|배송)|(?:오늘|내일|모레)\s*(?:도착|출발|발송)|새벽\s*배송|\d\s*(?:영업)?일\s*(?:이내|안에|내)?\s*(?:에\s*)?(?:발송|출고|배송|도착)|(?:배송|출고)(?:은|는|까지|기간|소요|평균|보통|약|결제|후|영업일|평일|기준|[\s:~\-\d]){0,12}\d\s*(?:영업)?일/;
+const SHIPPING = /무료\s*배송|배송[비료]\s*(?:는|은|:)?\s*(?:무료|₩?\s*\d[\d,]*\s*원?)|(?:당일|익일)\s*(?:발송|출고|배송)|(?:오늘|내일|모레)\s*(?:도착|출발|발송)|새벽\s*배송|\d\s*(?:영업)?일\s*(?:이내|안에|내)?\s*(?:에\s*)?(?:발송|출고|배송|도착)|(?:배송|출고)(?:은|는|까지|기간|소요|평균|보통|약|결제|후|영업일|평일|기준|[\s:~\-\d]){0,12}\d\s*(?:영업)?일/;
 /** 왕복·반품 배송비는 배송 조건이 아니라 반품 조건이다 */
 const NOT_SHIPPING_BEFORE = /(왕복|편도|반품|교환)\s*$/;
 const REFUND_SHOP = /(?:반품|환불|교환)[^.]{0,40}?(?:\d+\s*일|불가|가능|왕복|배송비)|\d+\s*일\s*(?:이내|안에|내)[^.]{0,20}?(?:반품|환불|교환)/;
@@ -107,7 +109,7 @@ export function checkReadability(html: string, opts: { kind: ShopKind; truncated
   // 끝까지 읽지 못한 페이지에서 못 찾은 것은 없다고 말하지 않는다
   const missing = (id: ReadItemId, detail: string): ReadItem =>
     opts.truncated ? { id, status: "unknown", detail: "페이지가 커서 앞부분만 읽었고, 거기서는 못 찾았어요" } : { id, status: "fail", detail };
-  const found = (id: ReadItemId, detail: string, h: Hit): ReadItem => ({ id, status: "pass", detail, evidence: snippet(text, h) });
+  const found = (id: ReadItemId, detail: string, h: Hit, value?: string): ReadItem => ({ id, status: "pass", detail, value: value ?? h.text.trim(), evidence: snippet(text, h) });
   const condition = (id: ReadItemId, re: RegExp, word: RegExp, name: string, notAfter?: RegExp): ReadItem => {
     const h = find(text, re, (m) => !notAfter?.test(text.slice(Math.max(0, m.index - 8), m.index)));
     if (h) return found(id, `${name} 조건이 글자로 있어요`, h);
@@ -121,14 +123,14 @@ export function checkReadability(html: string, opts: { kind: ShopKind; truncated
 
   const price = find(text, PRICE, (m) => !NOT_PRICE_BEFORE.test(text.slice(Math.max(0, m.index - 12), m.index)) && !NOT_PRICE_AFTER.test(text.slice(m.index + m[0].length, m.index + m[0].length + 10)));
   if (price) items.push(found("price", "가격이 글자로 있어요", price));
-  else if (info.price !== null) items.push({ id: "price", status: "pass", detail: "본문 글자에는 없고 구조화 정보에만 있어요", evidence: info.price });
+  else if (info.price !== null) items.push({ id: "price", status: "pass", detail: "본문 글자에는 없고 구조화 정보에만 있어요", value: info.price, evidence: info.price });
   else items.push(missing("price", "가격을 글자로 못 찾았어요"));
 
   if (shop) items.push(condition("shipping", SHIPPING, /배송/, "배송", NOT_SHIPPING_BEFORE));
   items.push(shop ? condition("refund", REFUND_SHOP, /반품|환불|교환/, "반품·교환") : condition("refund", REFUND_SERVICE, /환불|해지|취소/, "환불·해지"));
   if (shop) {
     const h = find(text, REVIEWS, (m) => Number((m[1] ?? m[2] ?? "0").replace(/,/g, "")) > 0);
-    items.push(h ? found("reviews", "후기 수가 글자로 있어요", h) : missing("reviews", "후기 수를 못 찾았어요. 아직 후기가 없거나, 후기 창이 나중에 열리는 방식일 수 있어요"));
+    items.push(h ? found("reviews", "후기 수가 글자로 있어요", h, `${/\d[\d,]*/.exec(h.text)![0]}개`) : missing("reviews", "후기 수를 못 찾았어요. 아직 후기가 없거나, 후기 창이 나중에 열리는 방식일 수 있어요"));
   }
   items.push(info.product
     ? { id: "structured", status: "pass", detail: "상품 구조화 정보(JSON-LD)가 있어요", reference: true }

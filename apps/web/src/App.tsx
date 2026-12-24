@@ -37,7 +37,7 @@ export function App() {
       </header>
       <main>{route(path)}</main>
       <footer className="colophon">
-        <span>AI 답변 분석은 Claude API 기준이며 AI 생성 결과입니다.</span>
+        {path !== "/ready" && <span>AI 답변 분석은 Claude API 기준이며 AI 생성 결과입니다.</span>}
         <Link to="/privacy">개인정보 처리방침</Link>
       </footer>
     </div>

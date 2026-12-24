@@ -10,22 +10,39 @@ export const ITEM_TITLE: Record<ReadinessItem["id"], string> = {
   structured: "상품 구조화 정보 (참고)",
 };
 
-/** 못 찾은 항목에 보탤 글. 디자인을 바꾸라는 말이 아니라 글을 더하는 방식으로만 권한다 (12-09 사용자 결정). 숫자는 예시. */
-export function addition(item: ReadinessItem, kind: Readiness["kind"]): { where: string; text: string } | null {
-  if (item.status !== "fail" || item.reference) return null;
-  switch (item.id) {
-    case "bots": return { where: "robots.txt", text: "검색에 나오고 싶은 페이지라면 위 봇을 막는 줄을 빼세요. 일부러 막았다면 그대로 두세요." };
-    case "body": return { where: "상세 설명 아래", text: "이미지로 된 설명은 그대로 두고, 같은 내용을 글로 한 번 더 적어요. 소재, 크기, 구성, 누구에게 맞는지면 충분해요." };
-    case "price": return kind === "shop"
-      ? { where: "상품 이름 근처", text: "예: 판매가 18,000원" }
-      : { where: "요금 안내", text: "예: 월 9,900원부터, 14일 무료 체험" };
-    case "shipping": return { where: "상세 설명 끝", text: "예: 배송비 3,000원, 결제 후 2일 안에 출고해요." };
-    case "refund": return kind === "shop"
-      ? { where: "상세 설명 끝", text: "예: 받은 날부터 7일 안에 반품할 수 있어요. 왕복 배송비 6,000원." }
-      : { where: "요금 안내나 자주 묻는 질문", text: "예: 언제든 해지할 수 있고, 결제 후 7일 안에는 환불해 드려요." };
-    case "reviews": return { where: "상품 이름 근처", text: "후기가 있다면 개수를 글자로 보여 주세요. 아직 없다면 넘어가도 돼요." };
-    default: return null;
-  }
+/** 결과 맨 위에 한 줄씩 보여 줄 정보 */
+export const FACT_LABEL: Partial<Record<ReadinessItem["id"], string>> = { price: "가격", shipping: "배송", refund: "반품", reviews: "후기" };
+
+export interface Fix { id: ReadinessItem["id"]; title: string; /** 그대로 붙여 넣을 문장. 숫자는 가게가 채운다 (지어낸 조건을 올리지 않게) */ copy?: string; how: string }
+
+/** 고칠 것, 권하는 순서대로. 디자인을 바꾸라고 하지 않고 글을 더하는 방식으로만 (12-09 사용자 결정). 순서는 [가정]: 자체 시험 결과가 나오면 바꾼다. */
+export function fixes(r: Readiness): Fix[] {
+  const shop = r.kind === "shop";
+  const all: Partial<Record<ReadinessItem["id"], Omit<Fix, "id">>> = {
+    bots: { title: "robots.txt에서 막는 줄 빼기", how: "일부러 막은 게 아니라면 아래 근거에 적힌 봇의 Disallow 줄을 지워요." },
+    body: { title: "이미지 설명을 글로 한 번 더 적기", how: "이미지는 그대로 두고 그 아래에 소재, 크기, 구성을 글로 적어요." },
+    price: shop
+      ? { title: "가격 한 줄 보태기", copy: "판매가 ○○,○○○원", how: "○만 채워서 상품 이름 근처에 붙여요." }
+      : { title: "요금 한 줄 보태기", copy: "월 ○,○○○원부터 쓸 수 있어요.", how: "○만 채워서 요금 안내에 붙여요." },
+    shipping: { title: "배송 한 줄 보태기", copy: "배송비 ○,○○○원, 결제 후 ○일 안에 출고해요.", how: "○만 채워서 상세 설명 끝에 붙여요." },
+    refund: shop
+      ? { title: "반품 한 줄 보태기", copy: "받은 날부터 ○일 안에 반품할 수 있어요. 왕복 배송비 ○,○○○원.", how: "○만 채워서 상세 설명 끝에 붙여요." }
+      : { title: "해지 한 줄 보태기", copy: "언제든 해지할 수 있고, 결제 후 ○일 안에는 환불해 드려요.", how: "실제 조건에 맞게 고쳐서 요금 안내에 붙여요." },
+    reviews: { title: "후기 수를 글자로 보여 주기", how: "후기가 있다면 상품 이름 근처에 개수를 적어요. 아직 없다면 넘어가도 돼요." },
+  };
+  return r.items.flatMap((i) => (i.status === "fail" && !i.reference && all[i.id] ? [{ id: i.id, ...all[i.id]! }] : []));
+}
+
+/** 한 문장 결론 */
+export function headline(r: Readiness): string {
+  const st = (id: ReadinessItem["id"]) => r.items.find((i) => i.id === id)?.status;
+  if (st("bots") === "fail") return "AI 검색 봇이\n들어오지 못해요";
+  const facts = r.items.filter((i) => FACT_LABEL[i.id]);
+  const missing = facts.filter((i) => i.status === "fail").length;
+  if (missing > 0) return `AI에게 ${missing}가지가\n안 보여요`;
+  if (st("body") === "fail") return "글로 된 설명이\n거의 없어요";
+  if (facts.some((i) => i.status === "unknown")) return "앞부분만\n읽을 수 있었어요";
+  return "필요한 정보가\n다 읽혀요";
 }
 
 export function explainFetchError(reason: string): string {
