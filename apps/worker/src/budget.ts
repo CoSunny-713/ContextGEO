@@ -110,9 +110,15 @@ export class BudgetLedger {
   }
 }
 
-export function capsFromEnv(env: { DAILY_CAP_USD?: string; MONTHLY_CAP_USD?: string }): Caps {
-  const d = Number(env.DAILY_CAP_USD ?? "1");
-  const m = Number(env.MONTHLY_CAP_USD ?? "9");
+export interface CapsEnv { DAILY_CAP_USD?: string; MONTHLY_CAP_USD?: string; OPENAI_DAILY_CAP_USD?: string; OPENAI_MONTHLY_CAP_USD?: string }
+
+/**
+ * 엔진별 예산 상한. Claude는 하루 $1·월 $9 (기존). ChatGPT는 하루 $0.5·월 $2 [제안]:
+ * 충전 크레딧 $5에서 격주 업종 1개(20답변 ≈ 최악 $0.7)를 몇 달 돌릴 수 있는 크기.
+ */
+export function capsFromEnv(env: CapsEnv, engine: "claude" | "openai" = "claude"): Caps {
+  const d = Number(engine === "openai" ? env.OPENAI_DAILY_CAP_USD ?? "0.5" : env.DAILY_CAP_USD ?? "1");
+  const m = Number(engine === "openai" ? env.OPENAI_MONTHLY_CAP_USD ?? "2" : env.MONTHLY_CAP_USD ?? "9");
   if (!(d > 0) || !(m > 0)) throw new Error("invalid budget caps");
   return { dailyMicro: Math.round(d * 1e6), monthlyMicro: Math.round(m * 1e6) };
 }

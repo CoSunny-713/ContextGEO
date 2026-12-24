@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_TIER_PLAN, type TierPlan } from "@geo/core";
 import { runTier } from "../src/engine";
+import { ASK_RESERVE_MICRO } from "../src/llm";
 import { createFakeD1 } from "./fake-d1";
 import { fakeStep, FakeLlm, LedgerBudget } from "./fakes";
 import { seedCategory } from "./seed";
@@ -93,7 +94,7 @@ describe("runTier — 카테고리 측정 (P2-3 수용 테스트, fixture로 끝
     const plan: TierPlan = structuredClone(DEFAULT_TIER_PLAN);
     plan.ladderEnabled = true;
     plan.tiers.usecase = { ...plan.tiers.usecase, enabled: true, prompts: 1, runs: 1, triggers: ["on_register"] };
-    await db.prepare("INSERT INTO prompts (category_id, tier, ordinal, template, spec_version) VALUES (1, 'usecase', 1, '강의 받아쓰기 서비스 있어?', 'v4.0')").run();
+    await db.prepare("INSERT INTO prompts (category_id, tier, ordinal, template, spec_version) VALUES (1, 'usecase', 1, '강의 받아쓰기 서비스 있어?', 'v4.1')").run();
     const fake = llm();
     const out = await runTier({ db, llm: fake, budget: new LedgerBudget(), plan }, fakeStep(), { tier: "usecase", trigger: "on_register", categoryId: 1, companyId: 1 });
     expect(out.status).toBe("done");
@@ -182,7 +183,8 @@ describe("v4: 일주일 분산 실행·검색 기록·카테고리 없는 브랜
 describe("예산: 회사별 몫과 하루 쉬고 이어가기 (리뷰 H3, 11-30)", () => {
   it("이름 진단은 하루 상한의 일부만 쓴다: 막혀도 업종 측정 몫은 남는다", async () => {
     await db.prepare("UPDATE companies SET verified_at = datetime('now') WHERE id = 1").run();
-    const budget = new LedgerBudget(0.05); // 회사별 몫 $0.025 → 예약 $0.016은 1번만
+    // 회사별 몫(하루 상한의 절반) = 예약 1번 + 여유 $0.008 → 첫 답변 정산(≈$0.011) 뒤 두 번째 예약은 안 들어간다
+    const budget = new LedgerBudget((2 * (ASK_RESERVE_MICRO + 8_000)) / 1e6);
     const brand = await runTier({ db, llm: llm(), budget, plan: DEFAULT_TIER_PLAN }, fakeStep(), { tier: "brand", trigger: "on_register", categoryId: 1, companyId: 1 });
     expect(brand).toMatchObject({ status: "budget_blocked", reason: "company_daily_cap", responses: 1 });
     expect(budget.pools.every((p) => p === "company")).toBe(true);

@@ -62,6 +62,17 @@ export interface Answer { prompt: string; repetition: number; text: string; cita
 export type SourceKind = "competitor" | "directory" | "community" | "blog" | "comparison" | "article";
 export type GapStatus = "gap" | "in" | "none" | "unread";
 export interface GapEntry { url: string; title: string | null; host: string; retrieved: number; cited: number; prompts: number; kind: SourceKind; owner: string | null; status: GapStatus; brands: string[]; reason: string | null; howTo: string }
+export interface EngineRate {
+  engine: "claude" | "openai";
+  label: string;
+  model: string;
+  measuredAt: string;
+  mentioned: { k: number; n: number; low: number; high: number };
+  recommended: { k: number; n: number; low: number; high: number };
+  cited: number;
+  inResults: number;
+  traced: number;
+}
 export interface SourceGap { runId: number; answers: number; competitors: string[]; entries: GapEntry[]; own: { url: string; retrieved: number; cited: number }[]; checked: number; checkedAt: string | null }
 export interface CompetitorRate { name: string; ours: boolean; k: number; n: number; range: { low: number; high: number }; share: number; recommended: { k: number; n: number } | null }
 export type RxStatus = "todo" | "doing" | "done";
@@ -90,6 +101,7 @@ export interface Report {
   scoreChange?: Change | null;
   weekly?: { thisWeek: WeekCount | null; lastWeek: WeekCount | null; change?: Change | null } | null;
   competitors?: CompetitorRate[] | null;
+  engines?: EngineRate[];
   sourceGap?: SourceGap | null;
   changes?: ChangeEntry[];
   prescriptionStatus?: { key: string; status: RxStatus; updatedAt: string }[];

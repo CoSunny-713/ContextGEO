@@ -1,11 +1,11 @@
 // 도메인은 IANA 예약 example.com 하위만 사용.
-// 로컬 화면 확인용 가상 데이터 (wrangler dev --local 전용). 실제 회사·수치 아님. 측정 사양 v4.0 모양.
+// 로컬 화면 확인용 가상 데이터 (wrangler dev --local 전용). 실제 회사·수치 아님. 측정 사양 v4.1 모양.
 // 사용: node scripts/dev-seed.mjs > /tmp/seed.sql && (cd apps/worker && npx wrangler d1 execute context-geo --local --file /tmp/seed.sql)
 import { createHash } from "node:crypto";
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const MANAGE = "dev-manage-token-0123456789abcdef";
-const V = "v4.0";
+const V = "v4.1";
 const prompts = [
   "회의 녹음하면 자동으로 회의록 정리해주는 AI 서비스 추천해줘.",
   "한국어 회의 요약이 잘 되는 AI 회의록 툴 뭐가 있어?",

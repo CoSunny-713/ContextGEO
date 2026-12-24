@@ -7,6 +7,7 @@ import { CheckRow, Seal } from "../components/Paper";
 import { InlineVerify } from "../components/InlineVerify";
 import { Prescriptions } from "../components/Prescriptions";
 import { SourceGapSection } from "../components/SourceGap";
+import { EngineCompare } from "../components/EngineCompare";
 import { ShareCard, type CardExtra } from "../components/ShareCard";
 import { prescribe } from "../lib/prescribe";
 import { docsItemPoints, isScored } from "../lib/advice";
@@ -212,6 +213,7 @@ export function Report({ domain }: { domain: string }) {
             <p className="small">경쟁사는 이번 주 추천 목록에 2번 이상 나온 곳이에요. 범위는 같은 질문을 반복한 답변끼리 비슷한 정도까지 넣어 넓게 잡았어요. 모두 같이 오르내리면 우리가 고친 효과가 아니라 AI 쪽 변화로 봐요.</p>
           </details>
         )}
+        <EngineCompare engines={data.engines ?? []} who={who} />
         {ins && ins.citedSites.length > 0 && (
           <div className="stack-sm">
             <b>AI가 답하면서 읽은 사이트</b>

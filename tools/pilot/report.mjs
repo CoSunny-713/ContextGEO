@@ -193,10 +193,14 @@ const STATUS_LABEL = { gap: "경쟁사만 있음", in: "우리도 있음", none:
 const KIND_LABEL = { competitor: "경쟁사 자기 글", directory: "디렉터리", community: "커뮤니티", blog: "블로그", comparison: "비교·추천 글", article: "기사·기타" };
 const cost = done.reduce((s, r) => s + (r.est_cost ?? 0), 0);
 const spec = done[0]?.spec ?? {};
+if (before && (before.spec?.engine ?? "claude") !== (spec.engine ?? "claude")) {
+  console.error(`--before 기준선은 ${before.spec?.engine ?? "claude"} 측정이고 이번 결과는 ${spec.engine ?? "claude"} 측정입니다. 같은 엔진끼리만 비교합니다.`);
+  process.exit(1);
+}
 
 const L = [];
 L.push(`# ${site.brandName ?? site.name}: AI 검색 기준선 (${today})`, "");
-L.push(`대상 ${site.domain} · 엔진 ${spec.model ?? "?"} + 웹 검색 (API 기준. Claude 앱 화면과는 다를 수 있음) · 질문 틀 ${done[0]?.templates ?? "?"}`);
+L.push(`대상 ${site.domain} · 엔진 ${spec.engine === "openai" ? "ChatGPT API" : "Claude API"} ${spec.model ?? "?"} + 웹 검색 (API 기준. ${spec.engine === "openai" ? "ChatGPT" : "Claude"} 앱 화면과는 다를 수 있음) · 질문 틀 ${done[0]?.templates ?? "?"}`);
 L.push(`답변 ${done.length}개 (업종 ${category.length}, 이름 ${brand.length}, 추가 ${extra.length})${failed ? `, 실패 ${failed}개` : ""} · 추정 비용 $${cost.toFixed(3)}`, "");
 
 L.push("## 1. 한 줄 요약", "");
@@ -298,9 +302,9 @@ if (before) {
 L.push("---", "숫자 계산은 Context GEO 저장소 packages/core와 같은 코드. 원문 답변은 결과 jsonl에 그대로 있다.");
 
 const md = `${L.join("\n")}\n`;
-const outMd = `report_${site.id}_${today}.md`;
-const outJson = `baseline_${site.id}_${today}.json`;
-fs.writeFileSync(outMd, md);
+const tag = spec.engine === "openai" ? `${site.id}_openai` : site.id; // 엔진이 다르면 파일을 따로 (같은 날 Claude 보고서를 덮지 않게)
+const outMd = `report_${tag}_${today}.md`;
+const outJson = `baseline_${tag}_${today}.json`;
 fs.writeFileSync(outJson, JSON.stringify({
   site: site.id, date: today, spec, templates: done[0]?.templates ?? null, answers: done.length, failed,
   discovery: { k: discovery.k, n: discovery.n, deff: discovery.deff, interval: discovery.interval },
