@@ -1,27 +1,24 @@
 import type { BrandDiagnosis, Diagnosis as D } from "../api";
 import { BOTTLENECK, FUNNEL, brandLine, topStage } from "../lib/diagnose";
 
-/** "어디서 막혔나": 답변마다 막힌 단계를 세어 가장 많이 막힌 곳과 할 일을 먼저 보여준다. */
-export function DiagnosisSection({ d }: { d: D }) {
+/** "어디서 막혔나": 답변마다 막힌 단계를 세어 가장 많이 막힌 곳을 먼저 보여준다. 0개인 단계는 줄로 그리지 않는다. */
+export function DiagnosisSection({ d, brand }: { d: D; brand?: BrandDiagnosis | null }) {
   const top = topStage(d);
   const fix = top ? BOTTLENECK[top.stage] : undefined;
   const excluded = d.stages.excluded + d.stages.unknown;
+  const shown = FUNNEL.filter((f) => d.stages[f.stage] > 0);
+  const zero = FUNNEL.filter((f) => d.stages[f.stage] === 0);
   return (
     <section className="stack" aria-labelledby="diag">
-      <div className="stack-sm">
-        <h2 className="t2" id="diag">어디서 막혔나</h2>
-        <p className="sub" style={{ margin: 0 }}>
-          이번 주 Claude 답변 {d.judged}개를 하나씩 따라가 봤어요{excluded > 0 ? ` (잘리거나 검색 오류인 ${excluded}개는 뺐어요)` : ""}.
-        </p>
-      </div>
+      <h2 className="t2" id="diag">어디서 막혔나</h2>
       {fix && top && (
         <div className="act">
-          <h3><span>{fix.title}</span><span>답변 {top.n}개</span></h3>
-          <p className="small" style={{ margin: 0 }}>{fix.why} 고칠 곳은 아래 ‘어디를 고치면 되나’에 내 사이트 기준으로 적었어요.</p>
+          <h3><span>{fix.title}</span><span>답변 {d.judged}개 중 {top.n}개</span></h3>
+          <p className="small" style={{ margin: 0 }}>{fix.why}</p>
         </div>
       )}
       <ol className="funnel">
-        {FUNNEL.map((f) => {
+        {shown.map((f) => {
           const n = d.stages[f.stage];
           return (
             <li key={f.stage} data-top={f.stage === top?.stage || undefined} data-ok={f.stage === "recommended" || undefined}>
@@ -32,23 +29,30 @@ export function DiagnosisSection({ d }: { d: D }) {
           );
         })}
       </ol>
+      {(zero.length > 0 || excluded > 0) && (
+        <p className="small" style={{ margin: 0 }}>
+          {zero.length > 0 && `0개: ${zero.map((f) => f.label).join(", ")}.`}
+          {excluded > 0 && ` 잘리거나 검색 오류인 답변 ${excluded}개는 뺐어요.`}
+        </p>
+      )}
+      {brand && <p className="small" style={{ margin: 0 }}><b>이름으로 물었을 때</b> {brandLine(brand)}</p>}
     </section>
   );
 }
 
-/** "Claude는 이렇게 검색했어요": 실제 검색어와 결과에 잡힌 사이트 */
-export function SearchSection({ d }: { d: D }) {
+/** 근거 자료: AI가 실제로 쓴 검색어와 결과에 잡힌 사이트. 결과 그대로라 분야와 상관없는 곳도 섞인다 */
+export function SearchDetail({ d }: { d: D }) {
   if (d.searched === 0) return null;
   return (
-    <section className="stack-sm" aria-labelledby="searched">
-      <h2 className="t2" id="searched">Claude는 이렇게 검색했어요</h2>
-      <p className="sub" style={{ margin: 0 }}>답변 {d.judged}개 중 {d.searched}개가 웹을 검색했어요. 이 말들이 우리 페이지 제목과 첫 문단에 있어야 결과에 잡혀요(추론).</p>
+    <div className="stack-sm">
+      <p className="small" style={{ margin: 0 }}>답변 {d.judged}개 중 {d.searched}개가 웹을 검색했어요.</p>
       <ul className="queries">
         {d.queries.map((q) => <li key={q.query}><span>“{q.query}”</span><span className="small">{q.count}번</span></li>)}
       </ul>
       {d.resultHosts.length > 0 && (
         <>
           <b style={{ marginTop: 8 }}>검색 결과에 자주 잡힌 사이트</b>
+          <p className="small" style={{ margin: 0 }}>검색 결과에 잡힌 그대로예요. 분야와 상관없는 곳도 섞여 있어요.{!d.resultHosts.some((h) => h.ours) && " 우리 사이트는 한 번도 없었어요."}</p>
           <ul className="bars">
             {d.resultHosts.map((h) => (
               <li key={h.host} className={h.ours ? "us" : undefined}>
@@ -58,18 +62,17 @@ export function SearchSection({ d }: { d: D }) {
               </li>
             ))}
           </ul>
-          {!d.resultHosts.some((h) => h.ours) && <p className="small" style={{ margin: 0 }}>우리 사이트는 검색 결과에 한 번도 없었어요.</p>}
         </>
       )}
-    </section>
+    </div>
   );
 }
 
 /** "이름으로 물었을 때": 우리 사이트를 찾아 읽는지, 틀리게 말한 것은 무엇인지 */
-export function BrandSection({ b, name }: { b: BrandDiagnosis; name: string }) {
+export function BrandSection({ b, name, bare = false }: { b: BrandDiagnosis; name: string; bare?: boolean }) {
   return (
-    <section className="stack-sm" aria-labelledby="brand">
-      <h2 className="t2" id="brand">이름으로 물었을 때</h2>
+    <section className="stack-sm" aria-labelledby={bare ? undefined : "brand"}>
+      {!bare && <h2 className="t2" id="brand">이름으로 물었을 때</h2>}
       <p style={{ margin: 0, fontWeight: 600 }}>{brandLine(b)}</p>
       <p className="small" style={{ margin: 0 }}>‘{name}’라는 이름으로 직접 물어 우리 사이트가 검색에 잡히는지 봤어요. 결과에 없으면 색인이나 이름 문제일 가능성이 커요(추론).</p>
       <ul className="line-list" style={{ listStyle: "none", padding: 0, margin: 0 }}>

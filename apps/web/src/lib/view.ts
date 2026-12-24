@@ -37,8 +37,12 @@ export interface View {
   title: string;
   /** 재방문 제목 */
   returnTitle: string;
-  /** 제목 아래 한 줄 */
+  /** 제목 아래 한 줄 (심화 화면: 측정값 그대로) */
   line: string;
+  /** 카드 화면·공유 카드 제목. 인턴은 평가가 아니라 출발로 말한다 (2026-12-09 사용자 결정) */
+  cardTitle: string;
+  /** 카드 화면·공유 카드 한 줄. 점수는 쓰지 않는다 */
+  cardLine: string;
   /** 지난주 대비 (재방문). 기록이 없으면 null */
   delta: string | null;
   registered: boolean;
@@ -55,6 +59,7 @@ export function viewOf(r: Report, who: string): View | null {
   let rank: RankKey;
   let total: number;
   let line: string;
+  let cardLine: string;
   if (s) {
     rank = s.rank as RankKey;
     total = s.total;
@@ -62,6 +67,7 @@ export function viewOf(r: Report, who: string): View | null {
     const hi = Math.round(s.metrics.discovery.interval.high * 100);
     // 0번이면 범위 위쪽만 말한다 ("많아야 N%")
     line = k === 0 ? `최근 Claude 답변 ${n}개에 한 번도 안 나왔어요. 실제로 나오는 비율은 많아야 ${hi}% 정도예요.` : `최근 Claude 답변 ${n}개 중 ${k}번 나왔어요.`;
+    cardLine = k === 0 ? "AI가 아직 이름을 모르는 단계예요. 여기가 출발선이에요." : `AI 답변 ${n}개 중 ${k}번 이름이 나왔어요.`;
   } else if (r.provisional) {
     rank = r.provisional.rank as RankKey;
     total = r.provisional.total;
@@ -69,9 +75,11 @@ export function viewOf(r: Report, who: string): View | null {
     line = !a || a.checked === 0
       ? `기본기 ${r.provisional.docsPassed}/4만으로 매긴 직급이에요. 등록하면 매주 Claude 답변 20개에서 찾아요.`
       : `최근 Claude 답변 ${a.checked}개에서 이 도메인은 ${a.mentioned === 0 ? "한 번도 안 보였어요" : `${a.mentioned}번 보였어요`}. 사이트 주인이면 아래에서 이름으로도 물어볼 수 있어요.`;
+    cardLine = "사이트 기본기만 보고 먼저 매긴 직급이에요. 여기가 출발선이에요.";
   } else return null;
   const rankName = RANK_ORDER.find((x) => x.id === rank)?.name ?? "인턴";
   const title = isHangulEnd(who) ? `${josa(who, "은/는")}\n${copula(rankName)}` : `${who}\n지금은 ${copula(rankName)}`;
+  const cardTitle = rank === "intern" ? `${who}\n이제 막 입사했어요` : title;
   let delta: string | null = null;
   if (s && r.weekAgo) {
     const before = RANK_ORDER.findIndex((x) => x.id === r.weekAgo!.rank);
@@ -86,9 +94,9 @@ export function viewOf(r: Report, who: string): View | null {
       : now < before ? `${RANK_ORDER[before]!.name}에서 ${steps} 칸 내려왔어요. ${vs}.`
       : same ? "지난주와 비슷해요 (오차 범위 안)." : `지난주보다 ${pts}.`;
   }
-  return { who, rank, rankName, total, next: nextOf(total, rank), title, returnTitle: `이번 주는\n${copula(rankName)}`, line, delta, registered: r.registered };
+  return { who, rank, rankName, total, next: nextOf(total, rank), title, returnTitle: `이번 주는\n${copula(rankName)}`, line, cardTitle, cardLine, delta, registered: r.registered };
 }
 
 export function shareText(v: View, url: string): string {
-  return `${v.who}, AI 회사 직급 ‘${v.rankName}’ (Claude API 기준)\n${v.line}\n${url}`;
+  return `${v.who}, AI 회사 직급 ‘${v.rankName}’ (Claude API 기준)\n${v.cardLine}\n${url}`;
 }

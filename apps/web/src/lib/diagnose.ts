@@ -13,7 +13,7 @@ export const FUNNEL: { stage: Stage; label: string; hint: string }[] = [
   { stage: "recommended", label: "추천됨", hint: "추천 목록에 들었어요" },
 ];
 
-/** 병목 설명. 구체적인 할 일은 prescribe.ts가 내 사이트 데이터로 만든다 */
+/** 병목 설명. 구체적인 할 일은 actions.ts가 내 사이트 데이터로 만든다 */
 export interface Bottleneck { title: string; why: string }
 
 /** 가장 많이 막힌 단계의 설명. 단계의 뜻은 레드팀 보고서 F-2(기억에 없음 / 색인·노출 / 페이지 내용 / 경쟁). */

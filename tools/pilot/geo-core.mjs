@@ -1,15 +1,18 @@
-// 생성 파일: packages/core (저장소 900dd06 기준)를 scripts/build-pilot.mjs로 묶은 것. 직접 고치지 마세요.
+// 생성 파일: packages/core (저장소 b675a82 기준)를 scripts/build-pilot.mjs로 묶은 것. 직접 고치지 마세요.
 
 // packages/core/src/spec.ts
-var SPEC_VERSION = "v4.0";
+var SPEC_VERSION = "v4.1";
 var MEASUREMENT_SPEC = {
   version: SPEC_VERSION,
   /** [결정] Haiku급 고정. 모델 ID를 바꾸면 방법론 페이지에 날짜와 함께 기록. */
   engine: "claude",
   model: "claude-haiku-5-5",
-  /** Haiku 5.5는 web_search_20260209 지원 목록에 없어 기본형을 쓴다 (claude-api 스킬 문서, 2026-11-03 캐시). */
+  /**
+   * 기본형(직접 호출)을 쓴다. 20260209 이후 버전의 동적 필터링은 검색 결과를 코드 실행 안에서 걸러 모델에 넘기므로,
+   * 우리가 저장하는 "검색 결과에 있었나" 관측의 뜻이 달라진다. 파일럿과 같은 조건 유지 (docs/DECISIONS.md 2026-12-08).
+   */
   webSearchTool: "web_search_20250305",
-  webSearchMaxUses: 1,
+  webSearchMaxUses: 3,
   /** 파일럿(pilot-2026-11-28)과 동일 조건: 시스템 프롬프트 없음, effort low, 한국 위치 */
   effort: "low",
   userLocation: { type: "approximate", country: "KR", timezone: "Asia/Seoul" },
@@ -567,8 +570,12 @@ function revalidateClaims(rawText, j) {
 }
 
 // packages/core/src/observe.ts
+var MAX_USES_EXCEEDED = "max_uses_exceeded";
 function isUsable(r) {
-  return !r.truncated && !r.search?.error;
+  if (r.truncated) return false;
+  const err = r.search?.error;
+  if (!err) return true;
+  return err === MAX_USES_EXCEEDED && (r.search?.results.length ?? 0) > 0;
 }
 function observe(r, who) {
   const httpsCites = r.citationUrls.filter((u) => u.startsWith("https://"));
@@ -885,6 +892,35 @@ function robotsDisallows(robots, ua, path) {
   }
   return best !== null && !best.allow;
 }
+
+// packages/core/src/engines.ts
+var PRIMARY_ENGINE = "claude";
+var EXTRA_ENGINES = {
+  openai: {
+    id: "openai",
+    label: "ChatGPT API",
+    version: "openai-1",
+    // 2026-11-29 파일럿(pilot_openai.mjs)의 기본 모델. 웹 검색 지원은 --smoke로 확인 전 [미확인]
+    model: "gpt-6-luna",
+    maxToolCalls: MEASUREMENT_SPEC.webSearchMaxUses,
+    maxOutputTokens: MEASUREMENT_SPEC.maxTokens,
+    tiers: ["category"],
+    everyWeeks: 2,
+    price: { inPerM: 0.05, cachedInPerM: 5e-3, outPerM: 0.25, perSearch: 0.01 }
+  }
+};
+var ENGINE_LABELS = { claude: "Claude API", openai: EXTRA_ENGINES.openai.label };
+function isEngineId(x) {
+  return x === "claude" || x === "openai";
+}
+function extraEngineReserveMicro(spec) {
+  const usd = spec.maxToolCalls * spec.price.perSearch + 5e4 * spec.price.inPerM / 1e6 + spec.maxOutputTokens * spec.price.outPerM / 1e6;
+  return Math.ceil(usd * 1e6);
+}
+function isEngineWeek(spec, nowMs) {
+  const week = Math.floor((nowMs - Date.UTC(1970, 0, 5)) / (7 * 864e5));
+  return week % spec.everyWeeks === 0;
+}
 export {
   ClaimJudgement,
   DEFAULT_SCORING,
@@ -892,10 +928,13 @@ export {
   DOCS_CHECK_COUNT,
   DOCS_SCORED_COUNT,
   DOCS_SCORED_IDS,
+  ENGINE_LABELS,
+  EXTRA_ENGINES,
   HOW_TO_GET_IN,
   MEASUREMENT_SPEC,
   METRICS,
   NICKNAMES,
+  PRIMARY_ENGINE,
   RANKS,
   RecommendationJudgement,
   SPEC_VERSION,
@@ -919,9 +958,12 @@ export {
   enabledTiers,
   estimateIcc,
   estimateMonthlyCost,
+  extraEngineReserveMicro,
   fillTemplate,
   hostOf,
   htmlToText,
+  isEngineId,
+  isEngineWeek,
   isGenericTerm,
   isOwnDomain,
   isRecommended,
