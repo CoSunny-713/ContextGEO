@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { api, explainError, type Screening } from "../api";
+import { useEffect, useState } from "react";
+import { api, explainError, type ChangeEntry, type ChangeKind, type Screening } from "../api";
+import { CHANGE_LABEL } from "../lib/progress";
 import { CheckRow, DocHead } from "../components/Paper";
 import { manageStore } from "../lib/manage";
 import { Link, navigate } from "../router";
@@ -14,6 +15,12 @@ export function Manage() {
   const [facts, setFacts] = useState({ price: "", target: "", feature: "" });
   const [ident, setIdent] = useState({ name: "", aliases: "" });
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [changes, setChanges] = useState<ChangeEntry[] | null>(null);
+  const [draft, setDraft] = useState<{ changedOn: string; kind: ChangeKind; note: string; url: string }>({ changedOn: new Date().toISOString().slice(0, 10), kind: "page", note: "", url: "" });
+  useEffect(() => {
+    if (!token) return;
+    api.changes(token).then((r) => setChanges(r.changes)).catch(() => setChanges([]));
+  }, [token]);
 
   if (!token) {
     return (
@@ -85,6 +92,40 @@ export function Manage() {
 
       {msg && <p className="delta" role="status">{msg}</p>}
       {error && <p className="alert" role="alert">{error}</p>}
+
+      <h2 className="t2">바꾼 기록</h2>
+      <p className="small">사이트·가격·외부 글을 바꾼 날을 남겨 두세요. 다음 측정과 비교해 무엇이 움직였는지 볼 때 기준이 돼요. 공개 평가표에는 날짜와 종류만 보이고 메모는 여기서만 보여요.</p>
+      <label className="field" htmlFor="c-date">바꾼 날</label>
+      <input className="inp" id="c-date" type="date" value={draft.changedOn} onChange={(e) => setDraft({ ...draft, changedOn: e.target.value })} />
+      <label className="field" htmlFor="c-kind">종류</label>
+      <select className="inp" id="c-kind" value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as ChangeKind })}>
+        {(Object.keys(CHANGE_LABEL) as ChangeKind[]).map((k) => <option key={k} value={k}>{CHANGE_LABEL[k]}</option>)}
+      </select>
+      <label className="field" htmlFor="c-note">무엇을 바꿨나</label>
+      <input className="inp" id="c-note" value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} placeholder="예: 첫 화면에 월 요금 숫자를 글자로 넣음" maxLength={300} />
+      <label className="field" htmlFor="c-url">바꾼 페이지 주소 (선택, https)</label>
+      <input className="inp" id="c-url" value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} placeholder="https://" maxLength={500} />
+      <button className="btn line" type="button" disabled={busy !== null || draft.note.trim() === ""} onClick={() => act("change", async () => {
+        await api.addChange(token, { changedOn: draft.changedOn, kind: draft.kind, note: draft.note.trim(), url: draft.url.trim() || null });
+        setChanges((await api.changes(token)).changes);
+        setDraft({ ...draft, note: "", url: "" });
+        return "기록했어요.";
+      })}>기록 남기기</button>
+      {changes && changes.length > 0 && (
+        <div className="line-list">
+          {changes.map((c) => (
+            <div className="line-item" key={c.id}>
+              <span className="small" style={{ width: 44, flex: "none" }}>{c.changedOn.slice(5).replace("-", "/")}</span>
+              <div><span className="ti">{CHANGE_LABEL[c.kind]}</span> <span className="de">{c.note}</span></div>
+              <button className="chip chip-btn" type="button" disabled={busy !== null} onClick={() => act("change-del", async () => {
+                await api.deleteChange(token, c.id!);
+                setChanges((await api.changes(token)).changes);
+                return "지웠어요.";
+              })}>지우기</button>
+            </div>
+          ))}
+        </div>
+      )}
 
       <h2 className="t2">결과 메일</h2>
       <p className="small">소유 확인에 쓴 회사 메일로 매주 측정 결과 링크를 보내요. 메일 발송은 서비스 주소가 정해진 뒤 시작해요.</p>

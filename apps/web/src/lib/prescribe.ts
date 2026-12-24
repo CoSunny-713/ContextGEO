@@ -1,5 +1,6 @@
 import type { Report, Stage } from "../api";
 import { BASIS, CHECK_LABEL, docsItemPoints, isScored, type Basis } from "./advice";
+import { gapSummary } from "./progress";
 
 /**
  * 처방: "내 사이트 어느 곳에 무엇을" 바꿀지. 수집한 데이터(측정 답변·검색어·검색 결과·사이트 점검)로 말할 수 있는 것만 쓴다.
@@ -72,7 +73,9 @@ export function prescribe(r: Report): Rx[] {
 
   // 6) 검색 결과를 차지한 외부 사이트
   const hosts = (d?.resultHosts ?? []).filter((h) => !h.ours).slice(0, 3);
-  if (d && hosts.length > 0 && d.stages.not_found > 0) {
+  // 출처 갭 목록(페이지 단위, 경쟁사는 있고 우리는 없는 곳)이 있으면 그쪽이 더 구체적이라 이 뭉뚱그린 처방은 뺀다
+  const pageLevel = (gapSummary(r)?.gaps.length ?? 0) > 0;
+  if (d && hosts.length > 0 && d.stages.not_found > 0 && !pageLevel) {
     out.push({
       id: "external", stage: "not_found", where: "외부 리뷰·비교 사이트",
       what: `${hosts.map((h) => h.host).join(", ")}에 이 업종 서비스가 어떻게 소개되는지 보고, 등록·제보 경로로 서비스 정보 보내기 (대행·가짜 후기 금지)`,

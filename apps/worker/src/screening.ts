@@ -1,4 +1,4 @@
-import { DOCS_SCORED_IDS, isOwnDomain, mentions, type CompanyIdentity } from "@geo/core";
+import { DOCS_SCORED_IDS, htmlToText, isOwnDomain, mentions, type CompanyIdentity } from "@geo/core";
 import { safeFetch } from "./fetcher";
 
 /**
@@ -47,17 +47,8 @@ export function robotsBlocksRoot(robots: string, bot: string): boolean {
   return true;
 }
 
-export function htmlToText(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+/** 본문 글자 추출은 출처 갭 대조와 같은 함수를 쓴다 (core). */
+export { htmlToText };
 
 function metaRobots(html: string): string {
   const out: string[] = [];

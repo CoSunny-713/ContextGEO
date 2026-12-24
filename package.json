@@ -8,9 +8,11 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "build": "pnpm --filter @geo/web build && pnpm --filter @geo/worker build",
     "lint": "node scripts/lint-sql.mjs && node scripts/check-licenses.mjs",
-    "calibrate:pilot": "tsx scripts/calibrate-pilot.ts"
+    "calibrate:pilot": "tsx scripts/calibrate-pilot.ts",
+    "build:pilot": "node scripts/build-pilot.mjs"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^3.2.7"
