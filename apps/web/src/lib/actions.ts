@@ -61,7 +61,7 @@ export const NAME_STEPS = [
 ];
 const FIELD: Record<string, string> = { price: "가격", target: "대상", feature: "기능" };
 
-export function buildActions(r: Report, extra: Action[] = []): Action[] {
+export function buildActions(r: Report): Action[] {
   const out: Action[] = [];
   const per = docsItemPoints().toFixed(1);
   const sc = r.screening;
@@ -166,12 +166,5 @@ export function buildActions(r: Report, extra: Action[] = []): Action[] {
     if (c && !isScored(id)) out.push({ id, group: "page", order: 70, title: CHECK_LABEL[id].fix[0]!, why: c.detail, steps: ["점수에는 안 들어가는 참고 항목이에요. 검색 결과에 잡힌 뒤에 의미가 있어요."], check: "다음 측정에서 확인해요.", now: false, inferred: true, basis: BASIS.geoPaper });
   }
 
-  const all = [...out, ...extra].sort((a, b2) => a.order - b2.order);
-  // 같은 id는 먼저 온 것만 (미리보기에서 덧붙인 항목이 기본 항목을 대신할 수 있게 extra가 같은 id면 extra 우선)
-  const seen = new Map<string, Action>();
-  for (const a of all) {
-    const prev = seen.get(a.id);
-    if (!prev || extra.includes(a)) seen.set(a.id, a);
-  }
-  return [...seen.values()].sort((a, b2) => a.order - b2.order);
+  return out.sort((a, b2) => a.order - b2.order);
 }

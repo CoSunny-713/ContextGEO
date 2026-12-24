@@ -7,8 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json",
-    "build:demo": "VITE_DEMO=1 vite build --base ./ --outDir dist-demo --emptyOutDir"
+    "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@fontsource/noto-serif-kr": "^5.3.1",

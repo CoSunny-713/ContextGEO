@@ -38,6 +38,11 @@ describe("링크 미리보기 (OG)", () => {
     expect(html).toContain("<title>뉴코 · AI 회사 직급 과장</title>");
     expect(html).toContain("AI에게 ‘AI 회의록’ 서비스를 20번 물었더니 7번 나왔습니다");
   });
+  it("상세 화면 주소를 바로 열거나 새로고침해도 같은 페이지가 나온다", async () => {
+    const r = await get("/c/newco.kr/detail");
+    expect(r.status).toBe(200);
+    expect(await r.text()).toContain("<title>newco.kr · AI 회사 직급</title>");
+  });
   it("잘못된 도메인이면 meta 없이 원래 페이지", async () => {
     expect(await (await get("/c/localhost")).text()).toBe(INDEX);
   });

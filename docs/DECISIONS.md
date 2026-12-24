@@ -151,4 +151,8 @@ Claude 웹 검색 공식 문서 확인 (https://platform.claude.com/docs/en/agen
 - "비교 글에 소개 요청"을 "같은 글을 우리 사이트에 쓰기"로 바꿨다. 근거 (2026-12-09 doppia 측정의 비교 글 4곳을 직접 열어 확인):
   - wizcommerce.com: 자사 제품 WizStudio를 11개 중 1번으로 둔 자사 블로그 글. app.tutujin.com: 자사 제품 Tutujin을 6개 중 1번으로 둔 자사 가이드. 두 글 모두 답변 20개 중 4개에서 Claude가 읽음 → 회사가 직접 쓴 비교 글도 검색에 잡힌다는 우리 데이터.
   - flickthru.com: "may earn a commission if you buy through links", 순위는 살 수 없다고 명시. frankx.ai: "some links in this article are affiliate links". → 부탁으로 들어가는 자리가 아니라는 사용자 지적이 맞음.
-  - 이 분류는 사람이 읽고 붙인 것이라 미리보기(`demo/actions.ts`의 WRITER)에만 쓴다. 서비스 자동 분류는 아직 없다.
+  - 이 분류는 사람이 읽고 붙인 것이라 서비스 코드에는 넣지 않는다. 자동 분류는 아직 없다.
+
+## 2026-12-24 doppia 파일럿 취소에 따른 정리
+- 사용자: doppia 파일럿은 취소, GEO는 유지하고 기능을 더한다. 그래서 PR 11에서 결과 화면 개선만 남기고 회사 전용 미리보기(`VITE_DEMO`, `apps/web/src/demo`, `scripts/demo`)는 뺐다.
+- `tools/pilot/sites/doppia.json`은 가상 예시 `example.json`으로 바꿨다. 파일럿 도구는 어느 사이트에나 쓸 수 있어 남긴다. 12-08 실측을 근거로 든 기록은 결정의 이유라 그대로 둔다.

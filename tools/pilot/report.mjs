@@ -1,7 +1,7 @@
 // Context GEO 파일럿 기준선 리포트. AI 호출 없음 (돈 안 듦). 계산은 저장소 packages/core와 같은 코드(geo-core.mjs).
 // 실행 (pilot 폴더에서):
-//   node report.mjs --site sites/doppia.json --results results_doppia_2026-12-01.jsonl
-//   node report.mjs ... --before baseline_doppia_2026-12-01.json   → 지난 기준선과 비교 (고친 뒤 재측정)
+//   node report.mjs --site sites/example.json --results results_example_2026-12-01.jsonl
+//   node report.mjs ... --before baseline_example_2026-12-01.json   → 지난 기준선과 비교 (고친 뒤 재측정)
 //   node report.mjs ... --no-fetch                                 → 출처 페이지·우리 사이트를 읽지 않음 (오프라인)
 // 결과: report_<id>_<날짜>.md (사람이 읽는 보고서), baseline_<id>_<날짜>.json (다음 비교용 숫자)
 //
@@ -19,7 +19,7 @@ const arg = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : un
 const SITE_FILE = arg("--site");
 const RESULTS = arg("--results");
 if (!SITE_FILE || !RESULTS) {
-  console.error("사용법: node report.mjs --site sites/doppia.json --results results_....jsonl [--before baseline_....json] [--no-fetch]");
+  console.error("사용법: node report.mjs --site sites/example.json --results results_....jsonl [--before baseline_....json] [--no-fetch]");
   process.exit(1);
 }
 const FETCH = !argv.includes("--no-fetch");

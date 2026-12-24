@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react";
 import { api, explainError, type GapEntry, type Report } from "../api";
-import { DEMO } from "../demo";
 import { docsItemPoints } from "../lib/advice";
 import { GROUP_LABEL, type Action } from "../lib/actions";
 import { gapKey, gapProgress, KIND_LABEL, statusOf } from "../lib/progress";
@@ -58,7 +57,7 @@ export function Actions({ actions, domain, ownerToken, onChanged, report }: { ac
           <ol className="todo" start={TOP + 1}>{rest.map((a, i) => row(a, TOP + i))}</ol>
         </details>
       )}
-      {hasNow && !DEMO && (
+      {hasNow && (
         <div className="stack-sm">
           {!ownerToken && <Turnstile onToken={onToken} resetKey={resetKey} />}
           <button className="btn" type="button" onClick={recheck} disabled={busy}>{busy ? "사이트 다시 읽는 중…" : "고쳤어요, 다시 확인"}</button>

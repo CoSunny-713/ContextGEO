@@ -255,8 +255,6 @@ code, .mono { font-family: ui-monospace, monospace; font-size: 13px; background:
 .chip-btn:disabled { opacity: .6; cursor: progress; }
 table.ev td.us { font-weight: 700; }
 
-/* 회사 전용 미리보기 띠 (VITE_DEMO 빌드만). 화면 위에 어떤 측정인지 늘 보이게, 본문보다 조용하게 */
-
 /* 누가 나왔나: 이름 | 막대 | 값. 우리만 브랜드 색 */
 .who { list-style: none; padding: 0; margin: 6px 0 0; display: grid; grid-template-columns: minmax(64px, max-content) minmax(0, 1fr) auto; gap: 10px 10px; align-items: center; font-size: 15px; }
 .who li { display: contents; }
@@ -286,7 +284,6 @@ table.ev td.us { font-weight: 700; }
 details.more { border: 0; padding: 0; }
 details.more > summary { color: var(--ink2); }
 details.more[open] > summary { margin-bottom: 8px; }
-.demoswitch select { font: inherit; }
 .todo-open { font: 600 13px/1.5 var(--sans); color: var(--mute); margin-top: 4px; }
 .todo-open::after { content: " ▾"; }
 .todo-item[open] .todo-open::after { content: " ▴"; }

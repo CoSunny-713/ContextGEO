@@ -656,7 +656,7 @@ export function createApp(deps: AppDeps) {
   });
 
   /** 평가표 HTML: SPA index.html에 회사별 링크 미리보기 문구를 넣는다 (Threads·LinkedIn 공유용) */
-  app.get("/c/:domain", async (c) => {
+  app.on("GET", ["/c/:domain", "/c/:domain/detail"], async (c) => {
     if (!c.env.ASSETS) return c.notFound();
     const page = await c.env.ASSETS.fetch(new Request(new URL("/", c.req.url)));
     const html = await page.text();

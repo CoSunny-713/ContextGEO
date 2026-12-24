@@ -1,0 +1,21 @@
+{
+  "id": "example",
+  "domain": "example.com",
+  "sitePages": ["/"],
+  "name": "예시서비스",
+  "aliases": [],
+  "brandName": "예시서비스",
+  "blanks": {
+    "분야": "AI 회의록 서비스",
+    "대상": "스타트업 팀",
+    "일": "회의록 정리"
+  },
+  "override": {},
+  "extra": [],
+  "competitors": [
+    { "name": "가상경쟁사A", "aliases": [], "domain": "" },
+    { "name": "가상경쟁사B", "aliases": [], "domain": "" }
+  ],
+  "competitorsSource": "형식 예시. 실제로 잴 때는 비교 글이나 답변에서 확인한 이름만 적고 출처를 여기에 남긴다",
+  "toConfirm": []
+}

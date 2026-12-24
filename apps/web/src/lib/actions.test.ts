@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Report } from "../api";
-import { buildActions, type Action } from "./actions";
+import { buildActions } from "./actions";
 
 const base: Report = {
   domain: "x.example.com",
@@ -75,12 +75,6 @@ describe("먼저 할 일 (내 사이트 데이터로만)", () => {
   });
   it("소유 확인 전(이름 없음)엔 이름 할 일을 내지 않는다", () => {
     expect(buildActions({ ...base, name: null }).some((x) => x.id === "name-search")).toBe(false);
-  });
-  it("덧붙인 항목이 같은 id면 기본 항목을 대신하고 순서는 유지", () => {
-    const extra: Action = { ...by("query-terms"), title: "대신" };
-    const merged = buildActions(base, [extra]);
-    expect(merged.filter((x) => x.id === "query-terms").map((x) => x.title)).toEqual(["대신"]);
-    expect(merged.map((x) => x.id)).toEqual(acts.map((x) => x.id));
   });
   it("데이터가 없으면 할 일도 없다 (지어내지 않음)", () => {
     expect(buildActions({ domain: "y.example.com", registered: false, screening: null })).toEqual([]);

@@ -18,8 +18,6 @@ import { CHANGE_LABEL, gapSummary, pctRange } from "../lib/progress";
 import { revealStore } from "../lib/reveal";
 import { RANK_ORDER, viewOf } from "../lib/view";
 import { Link } from "../router";
-import { DEMO } from "../demo";
-import { demoActions } from "../demo/actions";
 
 /**
  * 결과 화면 (예상도 "직급 공개" + "재방문: 이번 주 직급").
@@ -88,12 +86,10 @@ export function Report({ domain, detail = false }: { domain: string; detail?: bo
   const { steps, focus } = ladderSteps(data);
   const returning = !reveal && data.registered && !!s;
   const latestRuns = (data.prompts ?? []).flatMap((p) => p.runs);
-  // 추천 판정을 안 돌린 결과(파일럿 미리보기)면 "이름이 나온 답변 수"로 같은 기준끼리 센다
-  const byMention = data.insights?.countBasis === "mentioned";
-  const ourReco = latestRuns.filter((r) => (byMention ? r.mentioned : r.recommended)).length;
+  const ourReco = latestRuns.filter((r) => r.recommended).length;
   const history = data.history ?? [];
   const initial = initialOf(who);
-  const whoTotal = ins ? (byMention ? ins.total : ins.judged) : 0;
+  const whoTotal = ins ? ins.judged : 0;
   const gap = gapSummary(data);
 
   const here = `/c/${encodeURIComponent(domain)}`;
@@ -136,15 +132,15 @@ export function Report({ domain, detail = false }: { domain: string; detail?: bo
 
       {ins && s && (
         <section className="stack-sm" aria-labelledby="who-appeared">
-          <h2 className="t2" id="who-appeared">{byMention ? `AI 답변 ${whoTotal}개에 이름이 나온 곳` : `AI 답변 ${whoTotal}개에서 추천한 곳`}</h2>
+          <h2 className="t2" id="who-appeared">AI 답변 {whoTotal}개에서 추천한 곳</h2>
           <WhoChart rows={[...ins.alsoRecommended.map((x) => ({ ...x, us: false })), { name: who, count: ourReco, us: true }]} total={whoTotal} />
-          <p className="small" style={{ margin: 0 }}>막대는 {byMention ? "그 이름이 나온" : "추천 목록에 그 이름이 든"} 답변 수예요. 순위가 아니에요.</p>
+          <p className="small" style={{ margin: 0 }}>막대는 추천 목록에 그 이름이 든 답변 수예요. 순위가 아니에요.</p>
         </section>
       )}
 
       {data.diagnosis && <DiagnosisSection d={data.diagnosis} brand={data.brand} />}
       {waitingBrand && <BrandWaiting gaveUp={polls >= 36} />}
-      <Actions actions={buildActions(data, DEMO ? demoActions() : [])} domain={domain} ownerToken={owner} onChanged={reload} report={data} />
+      <Actions actions={buildActions(data)} domain={domain} ownerToken={owner} onChanged={reload} report={data} />
       {!data.verified && !owner && <InlineVerify domain={domain} category={data.category?.slug ?? null} onVerified={reload} />}
 
       {ins?.quote && (
@@ -210,12 +206,12 @@ export function Report({ domain, detail = false }: { domain: string; detail?: bo
         {gap && data.sourceGap && (
           <details>
             <summary>AI가 읽은 글 {data.sourceGap.entries.length}개 점검 결과</summary>
-            <p className="small">{gap.line} 비교한 이름: {data.sourceGap.competitors.join(", ") || "없음"} ({byMention ? "사람이 정한 목록" : "이번 주 추천 목록에 2번 이상 나온 곳"}). 글자로 이름이 있는지만 봤어요.</p>
+            <p className="small">{gap.line} 비교한 이름: {data.sourceGap.competitors.join(", ") || "없음"} (이번 주 추천 목록에 2번 이상 나온 곳). 글자로 이름이 있는지만 봤어요.</p>
             <ul className="small">
               {gap.gaps.map((e) => <li key={e.url}><a href={e.url} target="_blank" rel="noopener noreferrer nofollow" className="mono-host">{e.title ?? e.host}</a> · 경쟁사만 있음</li>)}
               {gap.inside.map((e) => <li key={e.url}><a href={e.url} target="_blank" rel="noopener noreferrer nofollow" className="mono-host">{e.title ?? e.host}</a> · 우리 이름 있음</li>)}
               {data.sourceGap.entries.filter((e) => e.status === "none").map((e) => <li key={e.url}><span className="mono-host">{e.host}</span> · 비교한 이름이 아무도 없음</li>)}
-              {data.sourceGap.entries.filter((e) => e.status === "unread").map((e) => <li key={e.url}><span className="mono-host">{e.host}</span> · {e.reason === "not_checked" ? "아직 열어 보지 않음" : `우리 도구가 못 읽음 (${e.reason})`}. AI가 못 읽었다는 뜻은 아니에요</li>)}
+              {data.sourceGap.entries.filter((e) => e.status === "unread").map((e) => <li key={e.url}><span className="mono-host">{e.host}</span> · 우리 도구가 못 읽음 ({e.reason}). AI가 못 읽었다는 뜻은 아니에요</li>)}
             </ul>
           </details>
         )}
@@ -250,7 +246,7 @@ export function Report({ domain, detail = false }: { domain: string; detail?: bo
                 ))}
               </tbody>
             </table>
-            <p className="small">{byMention ? "경쟁사는 사람이 정한 목록이에요 (비교 글에 실제로 나온 이름)." : "경쟁사는 이번 주 추천 목록에 2번 이상 나온 곳이에요."} 범위는 같은 질문을 반복한 답변끼리 비슷한 정도까지 넣어 넓게 잡았어요. 모두 같이 오르내리면 우리가 고친 효과가 아니라 AI 쪽 변화로 봐요.</p>
+            <p className="small">경쟁사는 이번 주 추천 목록에 2번 이상 나온 곳이에요. 범위는 같은 질문을 반복한 답변끼리 비슷한 정도까지 넣어 넓게 잡았어요. 모두 같이 오르내리면 우리가 고친 효과가 아니라 AI 쪽 변화로 봐요.</p>
           </details>
         )}
         {(data.engines ?? []).length > 1 && (

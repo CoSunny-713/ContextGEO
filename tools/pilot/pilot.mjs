@@ -1,8 +1,8 @@
 // Context GEO 파일럿 측정 (아무 사이트나: 설정 파일 하나). 측정 사양은 저장소 v4.0과 같다.
 // 실행 (pilot 폴더에서):
-//   node pilot.mjs --site sites/doppia.json --dry     → 호출 없이 질문 목록과 예상 비용 (키 없어도 됨). 돈 쓰기 전에 질문을 눈으로 확인
-//   node pilot.mjs --site sites/doppia.json --smoke   → 1회만 호출해 설정·비용 확인
-//   node pilot.mjs --site sites/doppia.json           → 본 측정 (업종 10×2 + 이름 3 + 추가 질문×2)
+//   node pilot.mjs --site sites/example.json --dry     → 호출 없이 질문 목록과 예상 비용 (키 없어도 됨). 돈 쓰기 전에 질문을 눈으로 확인
+//   node pilot.mjs --site sites/example.json --smoke   → 1회만 호출해 설정·비용 확인
+//   node pilot.mjs --site sites/example.json           → 본 측정 (업종 10×2 + 이름 3 + 추가 질문×2)
 //   위 명령 끝에 --engine openai 를 붙이면 같은 질문을 ChatGPT API(웹 검색)로 묻는다. 키는 GEO_OPENAI_KEY
 // 결과: results_<id>_<날짜>.jsonl. 응답 원문, 인용, 검색어, 검색 결과, 종료 사유, usage를 전부 저장한다.
 // 안전장치: 추정 누적 비용이 상한을 넘으면 중단. 연속 오류 3회면 중단. 이미 끝난 호출은 건너뛴다(이어하기, 이중 과금 없음).
@@ -24,7 +24,7 @@ if (ENGINE !== "claude" && ENGINE !== "openai") {
 }
 const SITE_FILE = arg("--site");
 if (!SITE_FILE) {
-  console.error("사용법: node pilot.mjs --site sites/doppia.json [--dry | --smoke]");
+  console.error("사용법: node pilot.mjs --site sites/example.json [--dry | --smoke]");
   process.exit(1);
 }
 const site = JSON.parse(fs.readFileSync(SITE_FILE, "utf8"));
