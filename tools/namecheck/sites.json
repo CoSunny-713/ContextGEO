@@ -1,0 +1,17 @@
+{
+  "version": "namecheck-1-2026-12-25",
+  "_note": "이름은 사람들이 쓰는 대로 한글과 영문을 함께 적는다. 잘 알려지지 않은 작은 회사 위주로 고른다 (우리 이용자와 비슷하게). kind는 네 번째 질문 문구에만 쓴다.",
+  "sites": [
+    { "id": "oopy", "domain": "oopy.io", "name": "우피(oopy)", "kind": "service" },
+    { "id": "tiro", "domain": "tiro.ooo", "name": "티로(Tiro)", "kind": "service" },
+    { "id": "callabo", "domain": "callabo.ai", "name": "콜라보(Callabo)", "kind": "service" },
+    { "id": "daglo", "domain": "daglo.ai", "name": "다글로(daglo)", "kind": "service" },
+    { "id": "toun28", "domain": "toun28.com", "name": "톤28(TOUN28)", "kind": "shop" }
+  ],
+  "questions": [
+    { "id": "price", "fact": "price", "text": "{name} 가격이 얼마야?" },
+    { "id": "trial", "fact": "trial", "text": "{name} 무료로 써 보거나 샘플을 받아 볼 수 있어?" },
+    { "id": "cancel", "fact": "cancel", "text": "{name} 해지나 환불은 어떻게 돼?" },
+    { "id": "where", "fact": "where", "service": "{name} 다른 도구랑 연동돼? 어떤 것과 되는지 알려줘.", "shop": "{name} 공식 사이트 말고 어디서 살 수 있어?" }
+  ]
+}

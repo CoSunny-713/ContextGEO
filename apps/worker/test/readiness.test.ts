@@ -104,3 +104,45 @@ describe("POST /api/readiness", () => {
     expect((await s.post("m.shop.kr")).status).toBe(429);
   });
 });
+
+describe("POST /api/readiness · 다섯 가지 여러 쪽 읽기", () => {
+  const SAAS_HOME = `<html><head><meta name="description" content="회의를 녹음하면 회의록으로 정리해 주는 서비스입니다."></head><body><a href="/pricing">요금</a><a href="/faq">자주 묻는 질문</a><a href="/integrations">연동</a><a href="/terms">이용약관</a></body></html>`;
+  const saas: Route = (u) => u.pathname === "/" ? new Response(SAAS_HOME)
+    : u.pathname === "/pricing" ? new Response("<p>프로 월 9,900원</p><p>14일 무료 체험</p>")
+      : u.pathname === "/faq" ? new Response("<p>언제든 해지 가능합니다</p>")
+        : u.pathname === "/integrations" ? new Response("<p>Slack 연동을 지원합니다</p>") : undefined;
+  const factsOf = (j: any) => Object.fromEntries(j.facts.map((f: any) => [f.id, f.status]));
+
+  it("종류를 안 보내도 서비스로 짐작하고, 요금·안내·연동 쪽까지 읽어 다섯 가지를 찾는다", async () => {
+    const s = setup(saas);
+    const { status, json } = await s.post("a.kr", { kind: undefined });
+    expect(status).toBe(200);
+    expect(json).toMatchObject({ kind: "service", kindFrom: "auto" });
+    expect(factsOf(json)).toEqual({ what: "pass", price: "pass", trial: "pass", where: "pass", cancel: "pass" });
+    expect(json.facts.find((f: any) => f.id === "cancel").page).toBe("https://a.kr/faq");
+    expect(json.pagesRead.map((p: any) => p.purpose)).toEqual(["home", "price", "policy", "connect"]);
+    // 약관보다 자주 묻는 질문을 먼저 읽고, 한 번에 7번을 넘게 요청하지 않는다
+    expect(s.seen).not.toContain("https://a.kr/terms");
+    expect(s.seen.length).toBeLessThanOrEqual(7);
+  });
+  it("종류를 안 보내도 가게는 가게로 짐작해 상품 쪽을 읽는다", async () => {
+    const { json } = await setup(shop).post("shop.kr", { kind: undefined });
+    expect(json).toMatchObject({ kind: "shop", kindFrom: "auto", page: { from: "found" } });
+    expect(factsOf(json)).toMatchObject({ price: "pass", cancel: "pass" });
+  });
+  it("더 읽을 쪽이 오류여도 읽은 쪽 결과는 준다", async () => {
+    const { json } = await setup((u) => (u.pathname === "/faq" ? new Response("x", { status: 500 }) : saas(u))).post("a.kr", { kind: undefined });
+    expect(factsOf(json)).toMatchObject({ price: "pass", cancel: "fail" });
+    expect(json.pagesRead.map((p: any) => p.purpose)).toEqual(["home", "price", "connect"]);
+  });
+  it("robots.txt가 막은 쪽은 더 읽지 않는다", async () => {
+    const s = setup((u) => (u.pathname === "/robots.txt" ? new Response("User-agent: *\nDisallow: /faq") : saas(u)));
+    const { json } = await s.post("a.kr", { kind: undefined });
+    expect(s.seen).not.toContain("https://a.kr/faq");
+    expect(factsOf(json).cancel).toBe("fail");
+  });
+  it("첫 화면을 못 읽으면 다섯 가지 모두 모름", async () => {
+    const { json } = await setup((u) => (u.pathname === "/robots.txt" ? undefined : new Response("x", { status: 503 }))).post("a.kr", { kind: undefined });
+    expect(factsOf(json)).toEqual({ what: "unknown", price: "unknown", trial: "unknown", where: "unknown", cancel: "unknown" });
+  });
+});
