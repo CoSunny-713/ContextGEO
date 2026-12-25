@@ -1,4 +1,4 @@
-// 생성 파일: packages/core (저장소 a009034 기준)를 scripts/build-pilot.mjs로 묶은 것. 직접 고치지 마세요.
+// 생성 파일: packages/core (저장소 5455013 기준)를 scripts/build-pilot.mjs로 묶은 것. 직접 고치지 마세요.
 
 // packages/core/src/html.ts
 function htmlToText(html) {
@@ -322,7 +322,7 @@ function guessKind(html, path, pages) {
   const platform = siteSignals(html).platform;
   if (platform === "cafe24" || platform === "shopify") return "shop";
   if (pages.some((p) => p.purpose === "product")) return "shop";
-  if (/장바구니|add\s*to\s*cart/i.test(html)) return "shop";
+  if (anchors(visibleHtml(html)).some((a) => /^(?:장바구니|cart|basket)(?:\s*\(?\d+\)?)?$/i.test(a.text) || /\/(?:cart|basket)(?:[/?.]|$)/i.test(a.href))) return "shop";
   let readable = path;
   try {
     readable = decodeURIComponent(path);

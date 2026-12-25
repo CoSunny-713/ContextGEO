@@ -198,7 +198,8 @@ export function guessKind(html: string, path: string, pages: FactPage[]): ShopKi
   if (platform === "cafe24" || platform === "shopify") return "shop";
   if (pages.some((p) => p.purpose === "product")) return "shop";
   // 플랫폼 표식이 없는 자체 제작 가게: 장바구니가 있으면 가게
-  if (/장바구니|add\s*to\s*cart/i.test(html)) return "shop";
+  // 글자 "장바구니"만으로는 세지 않는다 (쇼핑몰용 서비스 소개 글에도 나온다). 장바구니로 가는 링크여야 한다
+  if (anchors(visibleHtml(html)).some((a) => /^(?:장바구니|cart|basket)(?:\s*\(?\d+\)?)?$/i.test(a.text) || /\/(?:cart|basket)(?:[/?.]|$)/i.test(a.href))) return "shop";
   let readable = path;
   try {
     readable = decodeURIComponent(path);

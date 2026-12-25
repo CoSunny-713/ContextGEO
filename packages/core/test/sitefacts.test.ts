@@ -121,3 +121,8 @@ it("가격 바로 뒤에 배송비 안내가 이어져도 앞의 가격은 읽�
   const f = readFacts([{ url: "https://a.kr/", html: "<b>18,000원</b><p>배송비 3,000원</p>", truncated: false }]).find((x) => x.id === "price")!;
   expect(f).toMatchObject({ status: "pass", value: "18,000원" });
 });
+
+it("소개 글에 '장바구니'가 나올 뿐인 서비스는 가게로 짐작하지 않는다 (2차 시험: 쇼핑몰용 상담 서비스)", () => {
+  expect(guessKind(`<p>카페24는 연동만 하면 주문·배송·장바구니 문의를 처리합니다</p><a href="/pricing">요금</a>`, "/", [{ purpose: "price", path: "/pricing" }])).toBe("service");
+  expect(guessKind(`<a href="/order/basket.html">Cart (0)</a>`, "/", [])).toBe("shop");
+});
