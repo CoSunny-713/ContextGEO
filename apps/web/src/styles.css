@@ -266,17 +266,33 @@ table.ev td.us { font-weight: 700; }
 .tag ul { list-style: none; margin: 0; padding: 0; }
 .tag .small { margin: 0; padding: 8px 0; border-top: 1px dashed var(--line); }
 .tag { padding: 4px 16px; border-radius: var(--r16); box-shadow: var(--shadow); }
-.tag li { display: flex; align-items: baseline; gap: 16px; padding: 8px 0; }
+.tag li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 8px 0; }
 .tag li + li { border-top: 1px dashed var(--line); }
 .tag span { flex: none; min-width: 40px; color: var(--mute); font-size: 15px; }
 .tag b { flex: 1; text-align: right; font: 700 17px/1.5 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag li[data-status="fail"] b { color: var(--warn); }
 .tag li[data-status="unknown"] b { color: var(--mute); font-weight: 500; }
-.now { background: var(--surface); border-radius: var(--r16); padding: 16px; }
-.now .small { margin: 0; }
-.now .btn + .small { margin-top: 10px; }
-.now .small + .small { margin-top: 2px; }
-.copy-line { list-style: none; margin: 10px 0 12px; padding: 10px 12px; background: var(--white); border-radius: var(--r12); font: 600 15px/1.6 var(--sans); }
+.tag .cap { border-top: 0; padding: 8px 0 0; }
+.tag .found { flex-basis: 100%; margin: 0; }
+.tag em { font-style: normal; margin-left: 8px; }
+.last p { margin: 0; }
+.last .small { border-top: 0; }
+.ask { margin: 0; padding: 14px 16px; border-radius: var(--r16); background: var(--surface); }
+.ask .bubble { width: fit-content; max-width: 90%; margin: 0 0 10px auto; padding: 8px 12px; border-radius: 16px 16px 4px 16px; background: var(--ink); color: var(--white); font-size: 15px; line-height: 1.5; }
+.ask table { width: 100%; border-collapse: collapse; background: var(--white); border-radius: var(--r12); font-size: 14px; }
+.ask th, .ask td { padding: 9px 12px; text-align: left; font-weight: 500; white-space: nowrap; }
+.ask td:last-child { text-align: right; }
+.ask tr + tr > * { border-top: 1px dashed var(--line); }
+.ask [data-missing] { color: var(--warn); font-weight: 700; }
+.ask figcaption { margin-top: 8px; font-size: 13px; color: var(--mute); }
+.send .small { margin: 0; }
+.send .btn { margin: 12px 0 8px; }
+.todo { margin: 6px 0 0; }
+.todo > div { display: flex; gap: 12px; padding: 8px 0; font-size: 15px; line-height: 1.5; }
+.todo > div + div { border-top: 1px dashed var(--line); }
+.todo dt { flex: none; min-width: 48px; color: var(--mute); }
+.todo dd { margin: 0; font-weight: 600; }
+.last .todo { margin: 6px 0 0; }
 .more summary { min-height: 40px; list-style: none; }
 .more summary::-webkit-details-marker { display: none; }
 .more details { padding: 4px 0; }
