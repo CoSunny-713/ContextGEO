@@ -1,0 +1,24 @@
+# 한 줄에 주소 하나. # 뒤는 설명. 자유롭게 고쳐도 된다.
+# 주소는 기억에 의존해 적었다. 보고서의 "하는 일"에 찍힌 소개 글로 맞는 사이트인지 확인한다.
+# 서비스
+channel.io
+flex.team
+stibee.com
+modusign.co.kr
+shiftee.io
+jandi.com
+swit.io
+oopy.io
+greetinghr.com
+tiro.ooo
+daglo.ai
+callabo.ai
+typecast.ai
+vrew.ai
+relate.so
+# 가게
+terarosa.com
+fritz.co.kr
+aromatica.co.kr
+donggubat.com
+toun28.com

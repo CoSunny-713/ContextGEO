@@ -1,5 +1,6 @@
 /** API 타입과 호출. 서버와 같은 도메인(/api)이라 CORS 없음. */
 import type { Platform, PoppyState, ReadItemId, ShopKind } from "@geo/core/src/readiness";
+import type { Fact } from "@geo/core/src/sitefacts";
 
 export type CheckStatus = "pass" | "fail" | "unknown";
 export type CheckId = "robots_ai_bots" | "indexable" | "text_basics" | "numbers" | "sources" | "listed_on_cited_sites";
@@ -116,6 +117,9 @@ export interface ReadinessItem { id: "bots" | ReadItemId; status: CheckStatus; d
 export interface Readiness {
   domain: string;
   kind: ShopKind;
+  kindFrom?: "input" | "auto";
+  facts?: Fact[];
+  pagesRead?: Array<{ url: string; purpose: string }>;
   page: { url: string; from: "input" | "found" | "home" };
   items: ReadinessItem[];
   signals: { platform: Platform | null; kakaoChannel: boolean | null; poppy: PoppyState };

@@ -200,13 +200,14 @@ export function createApp(deps: AppDeps) {
     return c.json({ cached: false, previousPassed: cached ? cached.passed : null, ...result, provisional: provisionalScore(result.passed), aiSearch: await searchStoredAnswers(c.env.DB, d.domain) });
   });
 
-  /** AI 비서 점검: 상품·요금 페이지 읽히기 + 입구 신호 (무료, AI 호출 0, 저장 안 함, 점수와 무관) */
+  /** AI 비서 점검: 여러 쪽에서 다섯 가지 읽기 + 상품·요금 페이지 읽히기 + 입구 신호 (무료, AI 호출 0, 저장 안 함, 점수와 무관) */
   app.post("/api/readiness", async (c) => {
     const body = (await jsonBody(c)) as { url?: unknown; kind?: unknown; turnstileToken?: unknown } | null;
     const input = parsePageInput(body?.url, c.env.SELF_DOMAIN);
     if (!input.ok) return c.json({ error: input.reason }, 400);
     const kind = body?.kind;
-    if (kind !== "shop" && kind !== "service") return c.json({ error: "invalid_input" }, 400);
+    // kind는 안 보내도 된다: 방문자는 종류를 고르지 않고, 사이트를 보고 짐작한다 (사용자 결정 2026-12-25)
+    if (kind !== undefined && kind !== "shop" && kind !== "service") return c.json({ error: "invalid_input" }, 400);
     const ipHash = await saltedHash(clientIp(c) ?? "unknown", c.env.HASH_SALT);
     const rl = await hitRateLimit(c.env.DB, `screen:ip:${ipHash}`, RATE_RULES.screenPerIp, now());
     if (!rl.allowed) return c.json({ error: "rate_limited", retryAfterSec: rl.retryAfterSec }, 429);

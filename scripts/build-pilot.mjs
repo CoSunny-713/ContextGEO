@@ -22,3 +22,16 @@ await build({
   logLevel: "warning",
 });
 console.log("tools/pilot/geo-core.mjs ok");
+
+// 사이트 읽기 시험(tools/sitecheck): AI 호출이 없어 zod도 필요 없다. npm install 없이 node만으로 돈다.
+await build({
+  entryPoints: ["tools/sitecheck/entry.ts"],
+  bundle: true,
+  format: "esm",
+  platform: "node",
+  target: "node18",
+  outfile: "tools/sitecheck/site-core.mjs",
+  banner: { js: `// 생성 파일: packages/core (저장소 ${rev} 기준)를 scripts/build-pilot.mjs로 묶은 것. 직접 고치지 마세요.` },
+  logLevel: "warning",
+});
+console.log("tools/sitecheck/site-core.mjs ok");

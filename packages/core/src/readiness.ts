@@ -1,4 +1,4 @@
-import { htmlToText } from "./gap";
+import { htmlToText } from "./html";
 
 /**
  * AI 비서 점검 · 읽히기. 페이지 하나에 사는 데 필요한 정보가 글자로 있는지 규칙으로만 본다 (AI 호출 0, 점수에 넣지 않음).
@@ -25,7 +25,7 @@ export const MIN_BODY_CHARS = 500;
  * 화면에 안 나오는 덩어리(주석, script, style, noscript)를 앞에서부터 한 번만 훑어 뺀다.
  * htmlToText는 주석 속 글자를 남긴다. 닫히지 않은 덩어리는 끝까지 버린다 (정규식 되돌아보기로 느려지지 않게).
  */
-function visibleHtml(html: string, keep: (open: string) => boolean = () => false): string {
+export function visibleHtml(html: string, keep: (open: string) => boolean = () => false): string {
   const open = /<!--|<(script|style|noscript)\b/gi;
   let out = "";
   let from = 0;
@@ -49,17 +49,17 @@ function visibleHtml(html: string, keep: (open: string) => boolean = () => false
   }
   return out + html.slice(from);
 }
-const isJsonLd = (open: string) => /^<script\b[^>]*application\/ld\+json/i.test(open);
+export const isJsonLd = (open: string) => /^<script\b[^>]*application\/ld\+json/i.test(open);
 
-interface Hit { index: number; text: string }
+export interface Hit { index: number; text: string }
 
-function find(text: string, re: RegExp, ok: (m: RegExpExecArray) => boolean = () => true): Hit | null {
+export function find(text: string, re: RegExp, ok: (m: RegExpExecArray) => boolean = () => true): Hit | null {
   const g = new RegExp(re.source, "gi");
   for (let m = g.exec(text); m; m = g.exec(text)) if (ok(m)) return { index: m.index, text: m[0] };
   return null;
 }
 
-function snippet(text: string, h: Hit): string {
+export function snippet(text: string, h: Hit): string {
   const lead = text.slice(Math.max(0, h.index - 15), h.index);
   // 앞이 낱말 중간에서 잘렸으면 다음 빈칸부터
   const head = h.index > 15 && lead.includes(" ") ? lead.slice(lead.indexOf(" ") + 1) : lead;
@@ -73,12 +73,17 @@ const NOT_PRICE_AFTER = /^\s*(이상|이하|미만|초과|적립|할인|쿠폰|�
 const SHIPPING = /무료\s*배송|배송[비료]\s*(?:는|은|:)?\s*(?:무료|₩?\s*\d[\d,]*\s*원?)|(?:당일|익일)\s*(?:발송|출고|배송)|(?:오늘|내일|모레)\s*(?:도착|출발|발송)|새벽\s*배송|\d\s*(?:영업)?일\s*(?:이내|안에|내)?\s*(?:에\s*)?(?:발송|출고|배송|도착)|(?:배송|출고)(?:은|는|까지|기간|소요|평균|보통|약|결제|후|영업일|평일|기준|[\s:~\-\d]){0,12}\d\s*(?:영업)?일/;
 /** 왕복·반품 배송비는 배송 조건이 아니라 반품 조건이다 */
 const NOT_SHIPPING_BEFORE = /(왕복|편도|반품|교환)\s*$/;
-const REFUND_SHOP = /(?:반품|환불|교환)[^.]{0,40}?(?:\d+\s*일|불가|가능|왕복|배송비)|\d+\s*일\s*(?:이내|안에|내)[^.]{0,20}?(?:반품|환불|교환)/;
-const REFUND_SERVICE = /(?:환불|해지|취소)[^.]{0,40}?(?:\d+\s*일|불가|가능|언제든|위약금)|(?:언제든|\d+\s*일\s*(?:이내|안에|내))[^.]{0,20}?(?:환불|해지|취소)/;
+export const REFUND_SHOP = /(?:반품|환불|교환)[^.]{0,40}?(?:\d+\s*일|불가|가능|왕복|배송비)|\d+\s*일\s*(?:이내|안에|내)[^.]{0,20}?(?:반품|환불|교환)/;
+export const REFUND_SERVICE = /(?:환불|해지|취소)[^.]{0,40}?(?:\d+\s*일|불가|가능|언제든|위약금)|(?:언제든|\d+\s*일\s*(?:이내|안에|내))[^.]{0,20}?(?:환불|해지|취소)/;
 const REVIEWS = /(?:후기|리뷰|상품평|구매평)\s*[([]?\s*(\d[\d,]*)(?![\d,]*\s*[.\-/년])|(\d[\d,]*)\s*개?의?\s*(?:후기|리뷰|상품평|구매평)/;
 
+/** 본문 글자에서 상품·요금 가격 하나. 배송비·적립금·쿠폰 금액은 건너뛴다 */
+export function findPrice(text: string): Hit | null {
+  return find(text, PRICE, (m) => !NOT_PRICE_BEFORE.test(text.slice(Math.max(0, m.index - 12), m.index)) && !NOT_PRICE_AFTER.test(text.slice(m.index + m[0].length, m.index + m[0].length + 10)));
+}
+
 /** JSON-LD에서 Product·Offer와 가격을 찾는다. 깨진 JSON은 건너뛴다. */
-function structuredInfo(html: string): { product: boolean; price: string | null } {
+export function structuredInfo(html: string): { product: boolean; price: string | null } {
   const out = { product: false, price: null as string | null };
   const walk = (v: unknown, depth: number): void => {
     if (depth > 8 || v === null || typeof v !== "object") return;
@@ -121,7 +126,7 @@ export function checkReadability(html: string, opts: { kind: ShopKind; truncated
     ? { id: "body", status: "pass", detail: `글자 ${text.length.toLocaleString("en-US")}자를 읽었어요` }
     : missing("body", `읽힌 글자가 ${text.length}자뿐이에요. 설명이 이미지로 되어 있거나, 페이지가 열린 뒤에 불러오는 방식일 수 있어요`));
 
-  const price = find(text, PRICE, (m) => !NOT_PRICE_BEFORE.test(text.slice(Math.max(0, m.index - 12), m.index)) && !NOT_PRICE_AFTER.test(text.slice(m.index + m[0].length, m.index + m[0].length + 10)));
+  const price = findPrice(text);
   if (price) items.push(found("price", "가격이 글자로 있어요", price));
   else if (info.price !== null) items.push({ id: "price", status: "pass", detail: "본문에는 없고 구조화 데이터에만 있어요", value: info.price, evidence: info.price });
   else items.push(missing("price", "가격을 글자로 못 찾았어요"));
@@ -138,7 +143,7 @@ export function checkReadability(html: string, opts: { kind: ShopKind; truncated
   return items;
 }
 
-const SHOP_LINKS = [
+export const SHOP_LINKS = [
   /\/product\/detail\.html\?(?:.*&)?product_no=\d+/i, // 카페24
   /\/product\/detail\/?\?\w+=\w+/i,
   /\/product\/[^/?#]+\/\d+(?:\/|$)/i, // 카페24 검색엔진용 주소
@@ -148,7 +153,7 @@ const SHOP_LINKS = [
   /\/shop\/shopdetail\.html\?(?:.*&)?branduid=/i, // 메이크샵
   /\/(?:products|goods|items?)\/(?!list|search|category|all(?:\/|$))[^/?#]+/i,
 ];
-const PRICING_LINKS = [/^\/(?:[a-z-]{2,5}\/)?(?:pricing|prices?|plans?|요금제?|가격)\/?(?:[?#]|$)/i];
+export const PRICING_LINKS = [/^\/(?:[a-z-]{2,5}\/)?(?:pricing|prices?|plans?|요금제?|가격)\/?(?:[?#]|$)/i];
 
 /** 첫 화면에서 상품(또는 요금) 페이지 하나를 고른다. 같은 사이트 링크만. */
 export function findDetailPath(html: string, domain: string, kind: ShopKind): string | null {
