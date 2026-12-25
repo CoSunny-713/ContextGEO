@@ -116,3 +116,8 @@ describe("실제 사이트에서 틀리게 읽었던 것", () => {
     expect(guessKind(`<a href="/cart">장바구니</a><p>18,000원</p>`, "/", [])).toBe("shop");
   });
 });
+
+it("가격 바로 뒤에 배송비 안내가 이어져도 앞의 가격은 읽는다", () => {
+  const f = readFacts([{ url: "https://a.kr/", html: "<b>18,000원</b><p>배송비 3,000원</p>", truncated: false }]).find((x) => x.id === "price")!;
+  expect(f).toMatchObject({ status: "pass", value: "18,000원" });
+});

@@ -1,4 +1,4 @@
-// 생성 파일: packages/core (저장소 7ba4295 기준)를 scripts/build-pilot.mjs로 묶은 것. 직접 고치지 마세요.
+// 생성 파일: packages/core (저장소 a009034 기준)를 scripts/build-pilot.mjs로 묶은 것. 직접 고치지 마세요.
 
 // packages/core/src/html.ts
 function htmlToText(html) {
@@ -76,7 +76,7 @@ function snippet(text, h) {
 }
 var PRICE = /(?:₩\s*|\$\s?)\d[\d,.]*|\d+\s*만\s*(?:\d+\s*천)?\s*원|\d{1,3}(?:,\d{3})+\s*원|\d{3,}\s*원/;
 var NOT_PRICE_BEFORE = /(배송비|배송료|적립금?|포인트|쿠폰|최소)\s*:?\s*$/;
-var NOT_PRICE_AFTER = /^(?:[kmb]\b|\s*(?:이상|이하|미만|초과|적립|할인|쿠폰|구매\s*시|의?\s*배송[비료]|(?:총\s*)?누적|million|billion))/i;
+var NOT_PRICE_AFTER = /^(?:[kmb]\b|\s*(?:이상|이하|미만|초과|적립|할인|쿠폰|구매\s*시|의\s*배송[비료]|(?:총\s*)?누적|million|billion))/i;
 var MAX_PRICE_WON = 1e8;
 var SHIPPING = /무료\s*배송|배송[비료]\s*(?:는|은|:)?\s*(?:무료|₩?\s*\d[\d,]*\s*원?)|(?:당일|익일)\s*(?:발송|출고|배송)|(?:오늘|내일|모레)\s*(?:도착|출발|발송)|새벽\s*배송|\d\s*(?:영업)?일\s*(?:이내|안에|내)?\s*(?:에\s*)?(?:발송|출고|배송|도착)|(?:배송|출고)(?:은|는|까지|기간|소요|평균|보통|약|결제|후|영업일|평일|기준|[\s:~\-\d]){0,12}\d\s*(?:영업)?일/;
 var NOT_SHIPPING_BEFORE = /(왕복|편도|반품|교환)\s*$/;
