@@ -9,7 +9,7 @@ describe("입구 지도", () => {
       expect(r.checkedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }
   });
-  it("공식 출처가 없는 길은 '열림'이라고 하지 않는다", () => {
+  it("공식 출처가 없는 길은 '누구나 가능'이라고 하지 않는다", () => {
     for (const a of ENTRANCES) for (const r of a.routes) if (r.status === "open") expect(r.sources.some((s) => s.kind === "official"), r.id).toBe(true);
   });
   it("id가 겹치지 않는다", () => {

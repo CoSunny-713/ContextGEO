@@ -19,7 +19,7 @@ describe("가격", () => {
     const ld = `<script type="application/ld+json">{"@graph":[{"@type":"Product","offers":{"@type":"Offer","price":"29900"}}]}</script>`;
     const r = item(page("", ld), "price");
     expect(r.status).toBe("pass");
-    expect(r.detail).toContain("구조화 정보");
+    expect(r.detail).toContain("구조화 데이터");
   });
   it("스크립트 안의 숫자는 세지 않는다", () => expect(item(page("<script>var p='29,900원'</script>"), "price").status).toBe("fail"));
 });
@@ -51,7 +51,7 @@ describe("배송·반품은 낱말이 아니라 조건을 본다", () => {
   it("배송조회 메뉴만 있으면 조건이 없다고 알린다", () => {
     const r = item(page("<a>배송조회</a>"), "shipping");
     expect(r.status).toBe("fail");
-    expect(r.detail).toContain("낱말");
+    expect(r.detail).toContain("글자는 있지만");
   });
   it.each(["배송조회 받은 날부터 7일 이내 반품할 수 있어요", "왕복 배송비 6,000원", "반품 배송비 3,000원"])("반품 조건은 배송 조건이 아니다: %s", (s) => expect(item(page(`<p>${s}</p>`), "shipping").status).toBe("fail"));
   it.each(["배송 기간: 평균 2~3일", "배송은 결제 후 영업일 기준 3일", "3영업일 이내 출고"])("배송 기간: %s", (s) => expect(item(page(`<p>${s}</p>`), "shipping").status).toBe("pass"));

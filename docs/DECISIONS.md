@@ -138,7 +138,7 @@ Claude 웹 검색 공식 문서 확인 (https://platform.claude.com/docs/en/agen
 - [제안] 총점·직급·SPEC_VERSION과 무관한 별도 화면(`/ready`, `/api/readiness`). 각 항목이 AI의 선택을 바꾸는지는 시험 전이라 "고치면 뽑힌다"고 쓰지 않음. 결과를 저장하지 않으므로 migration 없음.
 - [제안] 낱말이 아니라 조건을 봄("환불정책" 링크만으로는 통과 아님). 찾은 글자를 근거로 보여 줘 사람이 틀린 판정을 알아볼 수 있게 함. 잘린 페이지·못 읽은 페이지는 "없음"이 아니라 "모름". JSON-LD는 참고 항목(12-09 결정과 같음).
 - 읽는 규칙: robots.txt가 `ContextGEO-Checker`를 막으면 읽지 않음, 같은 사이트 안에서만, 한 번에 최대 4쪽(robots, 첫 화면, 상품, poppy.json), 페이지당 600KB, 사이트당 1시간 10회.
-- 입구 표(`packages/core/src/entrances.ts`)는 사람이 출처를 읽고 채움. 공식 출처 없이는 "열림"을 쓰지 않음(테스트로 막음). 30일이 지나면 화면에 재확인 필요 표시. 2026-12-25 확인:
+- 입구 표(`packages/core/src/entrances.ts`)는 사람이 출처를 읽고 채움. 공식 출처 없이는 "누구나 가능"(open)을 쓰지 않음(테스트로 막음). 30일이 지나면 화면에 재확인 필요 표시. 2026-12-25 확인:
   - Muse 커넥터: https://platform.muse.ai/docs (공식). 5.2 조직과 신청 권한 확인, 1.2 "Muse can already browse websites". 한국 개인사업자 가능 여부는 문서에 없음.
   - Muse와 poppy.json: https://muse.ai/blog/poppy-personal-agent-protocol (공식, "first personal agent to support Poppy"), 규격 https://personalagentprotocol.org/docs/1.0/spec. 추천이 늘어난다는 근거는 없음.
   - Muse 상품 목록 공유: 업체 블로그뿐(https://commercetools.com/blog/meta-muse-for-merchants-questions-answered). 한국 대상 여부 미확인.
@@ -151,3 +151,5 @@ Claude 웹 검색 공식 문서 확인 (https://platform.claude.com/docs/en/agen
 - 상품 페이지 주소 모양(카페24·아임웹·고도몰·메이크샵)은 [추론]. 못 찾으면 첫 화면을 읽었다고 밝힘.
 - [미확인] Workers 무료 플랜 CPU 10ms 안에 600KB 페이지 처리가 끝나는지. 배포 전 스테이징에서 실측.
 - [결정] 사용자(12-25): 결과가 길면 내리다 안 읽는다. 진단도 직관적이어야 한다. → 결과는 휴대폰 한 화면: 결론 한 문장, 읽힌 값과 빈칸 네 줄, 지금 할 일 하나(복사할 문장). 나머지 할 일·입구·근거는 접음. 할 일 순서는 [가정], 자체 시험 결과가 나오면 바꿈. 복사 문장의 숫자는 ○로 비워 가게가 채움(지어낸 거래 조건을 올리지 않게).
+- [결정] 사용자(12-25, 두 번째): 문구에 AI 티가 많이 나고, "배송 한 줄 보태기"가 왜 핵심인지 근거가 없다. → 못 찾은 항목을 표 순서대로 한 묶음에 모두 싣고 하나를 앞세우지 않음(위 "할 일 하나"와 [가정] 순서를 대체). 봇 차단만 예외(막히면 글을 고쳐도 읽지 못함). 비유·의인화 문구 삭제, "안 보여요"는 "못 찾음"으로(이미지에 적혀 있을 수 있음). 후기 수는 계속 바뀌므로 손으로 적으라고 하지 않음.
+- 문구 참고: 토스쇼핑 판매자 안내 https://shopping-docs.toss.im/products/add/delivery ("상품 출고 소요일", "상세페이지"), 구글 https://support.google.com/webmasters/answer/14907594?hl=ko ("배송비", "반품 기간"), 국내 SEO 점검기 https://www.i-boss.co.kr/ab-6884-86 ("확인 불가"), 앱인토스 UX 안내 https://developers-apps-in-toss.toss.im/landing-page/landing-page-en/design/consumer-ux-guide (해요체, 능동, 모호한 버튼 금지).

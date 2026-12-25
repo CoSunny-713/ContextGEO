@@ -108,33 +108,33 @@ export function checkReadability(html: string, opts: { kind: ShopKind; truncated
   const shop = opts.kind === "shop";
   // 끝까지 읽지 못한 페이지에서 못 찾은 것은 없다고 말하지 않는다
   const missing = (id: ReadItemId, detail: string): ReadItem =>
-    opts.truncated ? { id, status: "unknown", detail: "페이지가 커서 앞부분만 읽었고, 거기서는 못 찾았어요" } : { id, status: "fail", detail };
+    opts.truncated ? { id, status: "unknown", detail: "페이지가 길어서 앞부분만 확인했고, 그 안에서는 못 찾았어요" } : { id, status: "fail", detail };
   const found = (id: ReadItemId, detail: string, h: Hit, value?: string): ReadItem => ({ id, status: "pass", detail, value: value ?? h.text.trim(), evidence: snippet(text, h) });
   const condition = (id: ReadItemId, re: RegExp, word: RegExp, name: string, notAfter?: RegExp): ReadItem => {
     const h = find(text, re, (m) => !notAfter?.test(text.slice(Math.max(0, m.index - 8), m.index)));
     if (h) return found(id, `${name} 조건이 글자로 있어요`, h);
-    return missing(id, word.test(text) ? `낱말은 있지만 조건(며칠, 얼마)은 못 찾았어요` : `${name} 이야기를 글자로 못 찾았어요`);
+    return missing(id, word.test(text) ? `‘${name}’ 글자는 있지만 며칠, 얼마인지는 못 찾았어요` : `${name} 조건을 글자로 못 찾았어요`);
   };
 
   const items: ReadItem[] = [];
   items.push(text.length >= MIN_BODY_CHARS
     ? { id: "body", status: "pass", detail: `글자 ${text.length.toLocaleString("en-US")}자를 읽었어요` }
-    : missing("body", `읽힌 글자가 ${text.length}자뿐이에요. 내용이 이미지 안에 있거나 화면이 열린 뒤에 채워지는 페이지일 수 있어요`));
+    : missing("body", `읽힌 글자가 ${text.length}자뿐이에요. 설명이 이미지로 되어 있거나, 페이지가 열린 뒤에 불러오는 방식일 수 있어요`));
 
   const price = find(text, PRICE, (m) => !NOT_PRICE_BEFORE.test(text.slice(Math.max(0, m.index - 12), m.index)) && !NOT_PRICE_AFTER.test(text.slice(m.index + m[0].length, m.index + m[0].length + 10)));
   if (price) items.push(found("price", "가격이 글자로 있어요", price));
-  else if (info.price !== null) items.push({ id: "price", status: "pass", detail: "본문 글자에는 없고 구조화 정보에만 있어요", value: info.price, evidence: info.price });
+  else if (info.price !== null) items.push({ id: "price", status: "pass", detail: "본문에는 없고 구조화 데이터에만 있어요", value: info.price, evidence: info.price });
   else items.push(missing("price", "가격을 글자로 못 찾았어요"));
 
   if (shop) items.push(condition("shipping", SHIPPING, /배송/, "배송", NOT_SHIPPING_BEFORE));
   items.push(shop ? condition("refund", REFUND_SHOP, /반품|환불|교환/, "반품·교환") : condition("refund", REFUND_SERVICE, /환불|해지|취소/, "환불·해지"));
   if (shop) {
     const h = find(text, REVIEWS, (m) => Number((m[1] ?? m[2] ?? "0").replace(/,/g, "")) > 0);
-    items.push(h ? found("reviews", "후기 수가 글자로 있어요", h, `${/\d[\d,]*/.exec(h.text)![0]}개`) : missing("reviews", "후기 수를 못 찾았어요. 아직 후기가 없거나, 후기 창이 나중에 열리는 방식일 수 있어요"));
+    items.push(h ? found("reviews", "후기 수가 글자로 있어요", h, `${/\d[\d,]*/.exec(h.text)![0]}개`) : missing("reviews", "후기 수를 못 찾았어요. 아직 후기가 없거나, 후기를 나중에 불러오는 방식일 수 있어요"));
   }
   items.push(info.product
-    ? { id: "structured", status: "pass", detail: "상품 구조화 정보(JSON-LD)가 있어요", reference: true }
-    : { ...missing("structured", "상품 구조화 정보(JSON-LD)는 없어요"), reference: true });
+    ? { id: "structured", status: "pass", detail: "상품 구조화 데이터(JSON-LD)가 있어요", reference: true }
+    : { ...missing("structured", "상품 구조화 데이터(JSON-LD)는 없어요"), reference: true });
   return items;
 }
 
