@@ -7,6 +7,7 @@ import { normalizeDomainInput } from "./fetcher";
 import { injectMeta, reportMeta } from "./og";
 import { MailNotConfigured, type MailSender } from "./mail";
 import { hitRateLimit, RATE_RULES, siteKey } from "./ratelimit";
+import { parsePageInput, runReadiness } from "./readiness";
 import { runScreening } from "./screening";
 import { brandDiagnosis, categoryCitedSnippets, engineComparison, categoryDiagnosis, categoryTopQueries, scoreWindowSize, genericContext, identityOf, provisionalScore, rescoreCategory, rescoreCompany, scoreHistory, scoredDocsPassed, searchStoredAnswers, toStored, weeklyMentions } from "./scoring";
 import { verifyTurnstile } from "./turnstile";
@@ -197,6 +198,22 @@ export function createApp(deps: AppDeps) {
     // 점수에 들어가는 항목 결과가 그대로면 건너뛴다: 익명 요청에서 재채점(CPU가 큰 작업)이 도는 횟수를 줄인다 (리뷰 H4)
     if (company && (!cached || scoredDocsPassed(cached.results_json) !== scoredDocsPassed(JSON.stringify(result)))) await rescoreCompany(c.env.DB, company.id);
     return c.json({ cached: false, previousPassed: cached ? cached.passed : null, ...result, provisional: provisionalScore(result.passed), aiSearch: await searchStoredAnswers(c.env.DB, d.domain) });
+  });
+
+  /** AI 비서 점검: 상품·요금 페이지 읽히기 + 입구 신호 (무료, AI 호출 0, 저장 안 함, 점수와 무관) */
+  app.post("/api/readiness", async (c) => {
+    const body = (await jsonBody(c)) as { url?: unknown; kind?: unknown; turnstileToken?: unknown } | null;
+    const input = parsePageInput(body?.url, c.env.SELF_DOMAIN);
+    if (!input.ok) return c.json({ error: input.reason }, 400);
+    const kind = body?.kind;
+    if (kind !== "shop" && kind !== "service") return c.json({ error: "invalid_input" }, 400);
+    const ipHash = await saltedHash(clientIp(c) ?? "unknown", c.env.HASH_SALT);
+    const rl = await hitRateLimit(c.env.DB, `screen:ip:${ipHash}`, RATE_RULES.screenPerIp, now());
+    if (!rl.allowed) return c.json({ error: "rate_limited", retryAfterSec: rl.retryAfterSec }, 429);
+    if (!(await verifyTurnstile(c.env.DB, c.env.TURNSTILE_SECRET, body?.turnstileToken, clientIp(c), deps.fetcher))) return c.json({ error: "turnstile_failed" }, 403);
+    const rs = await hitRateLimit(c.env.DB, `readiness:site:${siteKey(input.domain)}`, RATE_RULES.readinessPerSite, now());
+    if (!rs.allowed) return c.json({ error: "rate_limited", retryAfterSec: rs.retryAfterSec }, 429);
+    return c.json(await runReadiness(input, kind, deps.fetcher));
   });
 
   /** 회사 등록 → 같은 도메인 이메일로 매직 링크 */

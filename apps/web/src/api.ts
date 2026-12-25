@@ -1,4 +1,6 @@
 /** API 타입과 호출. 서버와 같은 도메인(/api)이라 CORS 없음. */
+import type { Platform, PoppyState, ReadItemId, ShopKind } from "@geo/core/src/readiness";
+
 export type CheckStatus = "pass" | "fail" | "unknown";
 export type CheckId = "robots_ai_bots" | "indexable" | "text_basics" | "numbers" | "sources" | "listed_on_cited_sites";
 export interface Check { id: CheckId; status: CheckStatus; detail: string }
@@ -109,6 +111,17 @@ export interface Report {
   label?: string;
 }
 
+/** AI 비서 점검 (점수와 무관, AI 호출 0) */
+export interface ReadinessItem { id: "bots" | ReadItemId; status: CheckStatus; detail: string; value?: string; evidence?: string; reference?: boolean }
+export interface Readiness {
+  domain: string;
+  kind: ShopKind;
+  page: { url: string; from: "input" | "found" | "home" };
+  items: ReadinessItem[];
+  signals: { platform: Platform | null; kakaoChannel: boolean | null; poppy: PoppyState };
+  fetchError?: string;
+}
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, public body: Record<string, unknown> = {}) {
     super(code);
@@ -133,6 +146,7 @@ async function call<T>(method: string, path: string, body?: unknown, token?: str
 export const api = {
   categories: () => call<{ categories: { slug: string; name: string }[] }>("GET", "/api/categories"),
   screen: (domain: string, turnstileToken: string, fresh = false) => call<Screening>("POST", "/api/screen", { domain, turnstileToken, ...(fresh ? { fresh: true } : {}) }),
+  readiness: (url: string, kind: ShopKind, turnstileToken: string) => call<Readiness>("POST", "/api/readiness", { url, kind, turnstileToken }),
   mailPref: (t: string, weekly: boolean) => call<{ ok: boolean; weekly: boolean; hasEmail: boolean }>("POST", "/api/manage/mail", { weekly }, t),
   report: (domain: string) => call<Report>("GET", `/api/companies/${encodeURIComponent(domain)}/report`),
   registerByEmail: (b: { domain: string; name: string; categorySlug?: string; email: string; consentRequired: true; consentMarketing: boolean; turnstileToken: string }) =>

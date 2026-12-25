@@ -132,3 +132,28 @@ Claude 웹 검색 공식 문서 확인 (https://platform.claude.com/docs/en/agen
   - 업종 질문만, 격주 자동 (`everyWeeks: 2`). 이름 질문·정확도는 Claude만.
   - 예산은 따로: Budget DO 안에 엔진별 장부(Claude는 기존 키 그대로). 기본 하루 $0.5·월 $2. 업종 1개 20답변 최악 ≈ $0.67 (예약 $0.0335/답변) → 충전 $5로 격주 업종 1개 약 3~4달 [계산·가정]. 판정 비용은 Claude 예산.
   - 키: Worker Secret `GEO_OPENAI_KEY` (없으면 ChatGPT 측정 안 함). 파일럿도 `GEO_OPENAI_KEY`.
+
+## 2026-12-25 AI 비서 점검 (읽히기 + 입구 지도)
+- [결정] 사용자: 고객을 자사몰이 있는 작은 쇼핑몰까지 넓힘. AI 호출 없는 두 점검부터 개발. 카카오 하츠도 입구에 포함. 노출은 보장하지 않음.
+- [제안] 총점·직급·SPEC_VERSION과 무관한 별도 화면(`/ready`, `/api/readiness`). 각 항목이 AI의 선택을 바꾸는지는 시험 전이라 "고치면 뽑힌다"고 쓰지 않음. 결과를 저장하지 않으므로 migration 없음.
+- [제안] 낱말이 아니라 조건을 봄("환불정책" 링크만으로는 통과 아님). 찾은 글자를 근거로 보여 줘 사람이 틀린 판정을 알아볼 수 있게 함. 잘린 페이지·못 읽은 페이지는 "없음"이 아니라 "모름". JSON-LD는 참고 항목(12-09 결정과 같음).
+- 읽는 규칙: robots.txt가 `ContextGEO-Checker`를 막으면 읽지 않음, 같은 사이트 안에서만, 한 번에 최대 4쪽(robots, 첫 화면, 상품, poppy.json), 페이지당 600KB, 사이트당 1시간 10회.
+- 입구 표(`packages/core/src/entrances.ts`)는 사람이 출처를 읽고 채움. 공식 출처 없이는 "누구나 가능"(open)을 쓰지 않음(테스트로 막음). 30일이 지나면 화면에 재확인 필요 표시. 2026-12-25 확인:
+  - Muse 커넥터: https://platform.muse.ai/docs (공식). 5.2 조직과 신청 권한 확인, 1.2 "Muse can already browse websites". 한국 개인사업자 가능 여부는 문서에 없음.
+  - Muse와 poppy.json: https://muse.ai/blog/poppy-personal-agent-protocol (공식, "first personal agent to support Poppy"), 규격 https://personalagentprotocol.org/docs/1.0/spec. 추천이 늘어난다는 근거는 없음.
+  - Muse 상품 목록 공유: 업체 블로그뿐(https://commercetools.com/blog/meta-muse-for-merchants-questions-answered). 한국 대상 여부 미확인.
+  - 카나나 비즈니스 커넥트: https://business.kakao.com/kananabusinessconnect (공식, "업종과 규모에 상관없이" 문의, "별도 제휴 계약"), https://www.kakaocorp.com/page/detail/12231. 하츠 연결 여부는 발표 없음.
+  - 카카오 하츠: https://byline.network/2026/12/22_hearts/ (기사). 12-29부터 비공개 시험, 가게 입구 공개 안 됨.
+  - 톡톡박사 https://www.kakaocorp.com/page/detail/12228, PlayMCP https://playmcp.kakao.com/llms.txt (공식). PlayMCP 도구가 톡톡박사에 나오는지 미확인.
+  - 에이닷올 https://news.sktelecom.com/233980 (공식), 이음큐브 https://byline.network/2026/12/14_ai/ · https://dealsite.co.kr/articles/174779 (기사).
+  - 피클: 등록 창구 못 찾음. 포피 참여 https://sierra.ai/kr/blog/pickle-joins-poppy, https://etnews.com/20261217000287.
+- 플랫폼 표식: 아임웹 `vendor-cdn.imweb.me`, 카페24 `EC_ROOT_DOMAIN` 등, Shopify `cdn.shopify.com`. 출처: https://github.com/enthec/webappanalyzer (공개 기술 식별 목록, 비공식).
+- 상품 페이지 주소 모양(카페24·아임웹·고도몰·메이크샵)은 [추론]. 못 찾으면 첫 화면을 읽었다고 밝힘.
+- [미확인] Workers 무료 플랜 CPU 10ms 안에 600KB 페이지 처리가 끝나는지. 배포 전 스테이징에서 실측.
+- [결정] 사용자(12-25): 결과가 길면 내리다 안 읽는다. 진단도 직관적이어야 한다. → 결과는 휴대폰 한 화면: 결론 한 문장, 읽힌 값과 빈칸 네 줄, 지금 할 일 하나(복사할 문장). 나머지 할 일·입구·근거는 접음. 할 일 순서는 [가정], 자체 시험 결과가 나오면 바꿈. 복사 문장의 숫자는 ○로 비워 가게가 채움(지어낸 거래 조건을 올리지 않게).
+- [결정] 사용자(12-25, 두 번째): 문구에 AI 티가 많이 나고, "배송 한 줄 보태기"가 왜 핵심인지 근거가 없다. → 못 찾은 항목을 표 순서대로 한 묶음에 모두 싣고 하나를 앞세우지 않음(위 "할 일 하나"와 [가정] 순서를 대체). 봇 차단만 예외(막히면 글을 고쳐도 읽지 못함). 비유·의인화 문구 삭제, "안 보여요"는 "못 찾음"으로(이미지에 적혀 있을 수 있음). 후기 수는 계속 바뀌므로 손으로 적으라고 하지 않음.
+- 문구 참고: 토스쇼핑 판매자 안내 https://shopping-docs.toss.im/products/add/delivery ("상품 출고 소요일", "상세페이지"), 구글 https://support.google.com/webmasters/answer/14907594?hl=ko ("배송비", "반품 기간"), 국내 SEO 점검기 https://www.i-boss.co.kr/ab-6884-86 ("확인 불가"), 앱인토스 UX 안내 https://developers-apps-in-toss.toss.im/landing-page/landing-page-en/design/consumer-ux-guide (해요체, 능동, 모호한 버튼 금지).
+- [결정] 사용자(12-25, 세 번째): AI 비서가 상품이든 SaaS든 대신 찾는다는 것을 직관적으로 알게 하고, "고쳐야겠네"로 이어지고, 우리 서비스로 돌아오게 할 것. → 첫 화면은 비교 장면(예시라고 표시), 결과는 손님 질문별 답과 그 아래 적을 문구, 고칠 내용과 링크 보내기, 다시 점검하면 전후 비교.
+  - 첫 화면 문장 출처: Muse의 상품 찾기·가격 비교는 https://about.fb.com/ko/news/2026/12/meta-muse-launch-in-korea/ (공식). Muse가 SaaS를 비교한다는 내용은 없어서 서비스 탭에는 Claude를 적음(우리 파일럿이 Claude 웹 검색으로 SaaS 추천을 측정함). 피클의 상품 비교는 기사에서 확인 못 해 적지 않음.
+  - 저장: 최근 10개를 이용자 브라우저에만. 링크의 결과는 `#` 뒤에 넣어 서버로 가지 않음. 서버 저장·migration 없음.
+  - [한계] 링크를 보내지 않고 떠난 사람을 다시 부를 방법은 없음. 알림은 메일·도메인·이름이 정해진 뒤.

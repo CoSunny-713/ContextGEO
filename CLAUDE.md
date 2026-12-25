@@ -20,6 +20,7 @@
 8. 측정 사양(`packages/core/src/spec.ts`)을 바꾸면 `SPEC_VERSION`을 올린다.
 9. 질문 단계(사다리)는 `tiers.ts` 설정으로만 바꾼다. 엔진에 tier를 하드코딩하지 않는다.
 10. 사실(가격·정책·한도)을 코드에 쓸 때 출처를 `docs/DECISIONS.md`에 남긴다. 모르면 "미확인".
+11. 사용자가 보는 화면은 휴대폰 한 화면(390x844)에서 결론과 다음 행동 하나가 보여야 한다. 나머지는 접는다. PR 전에 휴대폰 화면을 찍어 길이를 확인한다 (사용자 12-09, 12-25).
 
 ## 명령
 pnpm lint / pnpm typecheck / pnpm test / pnpm build

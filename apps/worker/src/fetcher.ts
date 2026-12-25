@@ -90,8 +90,9 @@ async function readCapped(res: Response, maxBytes: number): Promise<{ text: stri
   return { text: new TextDecoder("utf-8").decode(merged), truncated };
 }
 
-export async function safeFetch(domain: string, path: string, fetcher: typeof fetch = fetch, maxBytes: number = FETCH_LIMITS.maxBytes): Promise<FetchOutcome> {
-  let url = new URL(`https://${domain}${path}`);
+export async function safeFetch(domain: string, path: string, fetcher: typeof fetch = fetch, maxBytes: number = FETCH_LIMITS.maxBytes, startHost: string = domain): Promise<FetchOutcome> {
+  // startHost: www로만 열리는 사이트용. 아래 sameSite 검사를 똑같이 거친다
+  let url = new URL(`https://${startHost}${path}`);
   for (let hop = 0; hop <= FETCH_LIMITS.maxRedirects; hop++) {
     if ((url.protocol !== "https:" && url.protocol !== "http:") || url.port !== "" || url.username || url.password) {
       return { ok: false, reason: "redirect_blocked" };
