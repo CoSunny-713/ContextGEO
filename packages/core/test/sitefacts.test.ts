@@ -72,3 +72,47 @@ describe("guessKind", () => {
     expect(guessKind("<p>x</p>", "/", [{ purpose: "price", path: "/pricing" }])).toBe("service");
   });
 });
+
+// 2026-12-25 실제 사이트 17곳에 돌렸을 때 틀리게 읽은 글자들 (tools/sitecheck). 같은 실수를 다시 하지 않게 붙잡아 둔다.
+describe("실제 사이트에서 틀리게 읽었던 것", () => {
+  const p = (html: string, purpose?: any, url = "https://a.kr/") => ({ url, html, truncated: false, purpose });
+  const price = (...pages: any[]) => readFacts(pages).find((f) => f.id === "price")!;
+
+  it("매출·손실 사례의 금액은 가격이 아니다 ($370K)", () => {
+    expect(price(p("<p>That delay caused about $370K in lost revenue.</p>")).status).toBe("fail");
+  });
+  it("누적 금액은 가격이 아니다", () => {
+    expect(price(p("<p>100% 돌려드립니다 4,272,355,220 원 총 누적 참여 금액</p>")).status).toBe("fail");
+    expect(price(p("<p>누적 거래액 1,200,000,000원</p>")).status).toBe("fail");
+  });
+  it("배송비는 금액이 앞에 와도 가격이 아니다", () => {
+    expect(price(p("<p>4만원 이하로 주문하시면 3,000원의 배송비가 부과됩니다.</p>")).status).toBe("fail");
+  });
+  it("요금 쪽을 읽었으면 첫 화면의 화면 예시 금액보다 요금 쪽 가격을 쓴다", () => {
+    const f = price(p("<p>Potential 8 $44,000 Linear $10,000</p>", "home"), p("<p>Pro $20 per seat</p>", "price", "https://a.kr/pricing"));
+    expect(f).toMatchObject({ status: "pass", value: "$20", page: "https://a.kr/pricing" });
+  });
+  it("구조화 데이터의 0이나 단위 없는 작은 숫자는 가격으로 쓰지 않고, 본문 가격이 어느 쪽에든 있으면 그것을 쓴다", () => {
+    const zero = `<script type="application/ld+json">{"@type":"Offer","price":"0"}</script>`;
+    const five = `<script type="application/ld+json">{"@type":"Offer","price":"5"}</script>`;
+    expect(price(p(zero)).status).toBe("fail");
+    expect(price(p(five)).status).toBe("fail");
+    expect(price(p(`<script type="application/ld+json">{"@type":"Offer","price":"5","priceCurrency":"USD"}</script>`)).value).toBe("5 USD");
+    expect(price(p(zero, "home"), p("<p>월 9,900원</p>", "price", "https://a.kr/pricing")).value).toBe("9,900원");
+  });
+  it("약관의 '취소 가능한 권리'는 해지 조건이 아니다", () => {
+    const f = readFacts([p("<p>회사는 이용할 수 있는 비독점적이며 취소 가능한 양도할 수 없는 권리를 부여합니다.</p>")]).find((x) => x.id === "cancel")!;
+    expect(f.status).toBe("fail");
+  });
+  it("찾은 글자에 HTML 문자 표기를 그대로 남기지 않는다", () => {
+    const f = readFacts([p("<p>무료로 사용해보러 가기 &gt; 필요한</p>")]).find((x) => x.id === "trial")!;
+    expect(f.evidence).not.toContain("&gt;");
+  });
+  it("브랜드 가이드라인, 개인정보 처리방침은 환불·해지 안내 쪽으로 고르지 않는다", () => {
+    expect(findFactPages(`<a href="/brand-guideline">Brand</a><a href="/guideline/">Guideline</a><a href="/privacy-policy">개인정보 처리방침</a>`, "a.kr")).toEqual([]);
+    expect(findFactPages(`<a href="/brand-guideline">Brand</a><a href="/guide">이용 안내</a>`, "a.kr")).toEqual([{ purpose: "policy", path: "/guide" }]);
+  });
+  it("플랫폼 표식이 없는 가게도 장바구니가 있으면 가게로 짐작한다", () => {
+    expect(guessKind(`<a href="/cart">장바구니</a><p>18,000원</p>`, "/", [])).toBe("shop");
+  });
+});

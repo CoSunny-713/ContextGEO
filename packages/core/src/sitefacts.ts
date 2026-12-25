@@ -18,7 +18,13 @@ export interface Fact {
   /** 찾은 쪽 주소 */
   page?: string;
 }
-export interface PageSource { url: string; html: string; truncated: boolean }
+export interface PageSource {
+  url: string;
+  html: string;
+  truncated: boolean;
+  /** 이 쪽을 왜 읽었나. 있으면 항목마다 맞는 쪽을 먼저 본다 (가격은 요금·상품 쪽 먼저) */
+  purpose?: string;
+}
 
 const MIN_WHAT_CHARS = 20;
 
@@ -72,6 +78,11 @@ function whatLine(html: string): string | null {
   return t.length >= MIN_WHAT_CHARS ? t : null;
 }
 
+/** 찾은 글자에 남은 HTML 문자 표기를 푼다 (화면은 글자로만 그린다) */
+const plain = (s: string) => s.replace(/&(?:amp;)?(gt|lt|quot|#39);/g, (_, k: string) => ({ gt: ">", lt: "<", quot: '"', "#39": "'" })[k]!);
+/** 약관의 "취소 가능한 … 권리"(이용 허락 문구)는 해지 조건이 아니다 */
+const notLicense = (text: string) => (m: RegExpExecArray) => !/비독점|양도|라이선스|license/i.test(text.slice(Math.max(0, m.index - 30), m.index + m[0].length + 30));
+
 /** 여러 쪽에서 다섯 가지를 찾는다. 앞에 놓인 쪽에서 먼저 찾은 것을 쓴다. */
 export function readFacts(pages: PageSource[]): Fact[] {
   const read = pages.map((p) => {
@@ -80,28 +91,37 @@ export function readFacts(pages: PageSource[]): Fact[] {
   });
   // 읽은 쪽이 없거나, 끝까지 못 읽은 쪽이 있으면 '없다'고 말하지 않는다
   const unsure = read.length === 0 || read.some((p) => p.truncated);
-  const fact = (id: FactId, look: (p: (typeof read)[number]) => { value: string; evidence: string } | null): Fact => {
-    for (const p of read) {
-      const hit = look(p);
-      if (hit) return { id, status: "pass", value: hit.value.slice(0, 80), evidence: hit.evidence.slice(0, 80), page: p.url };
+  type Look = (p: (typeof read)[number]) => { value: string; evidence: string } | null;
+  // 첫 화면에는 화면 예시·사례 숫자가 섞여 있다. 그 항목을 적어 두는 쪽을 먼저 보고, 나머지는 읽은 순서대로
+  const fact = (id: FactId, first: string[], ...looks: Look[]): Fact => {
+    const rank = (p: (typeof read)[number]) => (p.purpose !== undefined && first.includes(p.purpose) ? first.indexOf(p.purpose) : first.length);
+    const ordered = read.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i).map((x) => x.p);
+    for (const look of looks) {
+      for (const p of ordered) {
+        const hit = look(p);
+        if (hit) return { id, status: "pass", value: plain(hit.value).slice(0, 80), evidence: plain(hit.evidence).slice(0, 80), page: p.url };
+      }
     }
     return { id, status: unsure ? "unknown" : "fail" };
   };
   const byText = (h: Hit | null, text: string) => (h ? { value: h.text.trim(), evidence: snippet(text, h) } : null);
 
   return [
-    fact("what", (p) => {
+    fact("what", [], (p) => {
       const line = whatLine(p.html);
       return line ? { value: line, evidence: line } : null;
     }),
-    fact("price", (p) => {
-      const h = byText(findPrice(p.text), p.text);
-      if (h) return h;
+    // 본문 글자를 읽은 쪽 전부에서 먼저 찾고, 없을 때만 구조화 데이터를 쓴다
+    fact("price", ["price", "product"], (p) => byText(findPrice(p.text), p.text), (p) => {
       const info = p.html.includes("ld+json") ? structuredInfo(visibleHtml(p.html, isJsonLd)) : null;
-      return info?.price ? { value: info.price, evidence: info.price } : null;
+      const n = Number(info?.price);
+      // 0은 가격이 아니고, 단위 없는 작은 숫자는 무엇인지 알 수 없다
+      if (!info?.price || !(n > 0) || (!info.currency && n < 100)) return null;
+      const value = info.currency ? `${info.price} ${info.currency}` : info.price;
+      return { value, evidence: value };
     }),
-    fact("trial", (p) => byText(find(p.text, TRIAL), p.text)),
-    fact("where", (p) => {
+    fact("trial", ["price", "product"], (p) => byText(find(p.text, TRIAL), p.text)),
+    fact("where", ["connect"], (p) => {
       const h = byText(find(p.text, CONNECT) ?? find(p.text, SOLD_AT), p.text);
       if (h) return h;
       for (const a of anchors(p.shown)) {
@@ -117,7 +137,7 @@ export function readFacts(pages: PageSource[]): Fact[] {
       }
       return null;
     }),
-    fact("cancel", (p) => byText(find(p.text, REFUND_SERVICE) ?? find(p.text, REFUND_SHOP), p.text)),
+    fact("cancel", ["policy", "price", "product"], (p) => byText(find(p.text, REFUND_SERVICE, notLicense(p.text)) ?? find(p.text, REFUND_SHOP, notLicense(p.text)), p.text)),
   ];
 }
 
@@ -129,8 +149,8 @@ const PRICE_TEXT = /^(?:요금제?|가격(?:\s*(?:안내|정책))?|플랜|pricin
 /** 점수가 높을수록 조건이 적혀 있을 가능성이 크다: 환불·반품 안내 3, 자주 묻는 질문·이용 안내 2, 약관 1 */
 const POLICY: Array<[RegExp, RegExp, number]> = [
   [/(?:refund|return|cancel)/i, /환불|반품|교환|해지/, 3],
-  [/(?:faq|help|guide|support)/i, /자주\s*묻는|FAQ|이용\s*안내|고객\s*센터|도움말/i, 2],
-  [/(?:terms|policy|agreement)/i, /이용\s*약관/, 1],
+  [/(?:faq|help|guide(?!line)|support)/i, /자주\s*묻는|FAQ|이용\s*안내|고객\s*센터|도움말/i, 2],
+  [/(?:terms|(?<!privacy[-_]?)policy|agreement)/i, /이용\s*약관/, 1],
 ];
 const CONNECT_PATH = /^\/(?:[a-z-]{2,5}\/)?(?:integrations?|apps|connect|developers?|api|stores?|stockists?)\/?(?:[?#]|$)/i;
 const CONNECT_TEXT = /^(?:연동|integrations?|앱\s*연동|개발자|API|입점처|판매처|매장\s*안내|stores?|stockists?)$/i;
@@ -161,7 +181,8 @@ export function findFactPages(html: string, domain: string): FactPage[] {
     }
     if (SHOP_LINKS.some((re) => re.test(readable))) offer("product", path, 1);
     if (PRICING_LINKS.some((re) => re.test(readable)) || PRICE_TEXT.test(a.text)) offer("price", path, 1);
-    for (const [byPath, byText, score] of POLICY) if (byPath.test(readable) || byText.test(a.text)) offer("policy", path, score);
+    // 개인정보 처리방침, 브랜드 안내는 환불·해지 조건을 적는 쪽이 아니다
+    if (!/privacy|brand|개인정보/i.test(`${readable} ${a.text}`)) for (const [byPath, byText, score] of POLICY) if (byPath.test(readable) || byText.test(a.text)) offer("policy", path, score);
     if (CONNECT_PATH.test(readable) || CONNECT_TEXT.test(a.text)) offer("connect", path, 1);
   }
   const order: PagePurpose[] = ["product", "price", "policy", "connect"];
@@ -176,6 +197,8 @@ export function guessKind(html: string, path: string, pages: FactPage[]): ShopKi
   const platform = siteSignals(html).platform;
   if (platform === "cafe24" || platform === "shopify") return "shop";
   if (pages.some((p) => p.purpose === "product")) return "shop";
+  // 플랫폼 표식이 없는 자체 제작 가게: 장바구니가 있으면 가게
+  if (/장바구니|add\s*to\s*cart/i.test(html)) return "shop";
   let readable = path;
   try {
     readable = decodeURIComponent(path);

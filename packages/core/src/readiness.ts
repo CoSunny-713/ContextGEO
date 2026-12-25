@@ -69,7 +69,9 @@ export function snippet(text: string, h: Hit): string {
 const PRICE = /(?:₩\s*|\$\s?)\d[\d,.]*|\d+\s*만\s*(?:\d+\s*천)?\s*원|\d{1,3}(?:,\d{3})+\s*원|\d{3,}\s*원/;
 /** 배송비·적립금·쿠폰·무료배송 기준액은 상품 가격이 아니다 */
 const NOT_PRICE_BEFORE = /(배송비|배송료|적립금?|포인트|쿠폰|최소)\s*:?\s*$/;
-const NOT_PRICE_AFTER = /^\s*(이상|이하|미만|초과|적립|할인|쿠폰|구매\s*시)/;
+const NOT_PRICE_AFTER = /^(?:[kmb]\b|\s*(?:이상|이하|미만|초과|적립|할인|쿠폰|구매\s*시|의?\s*배송[비료]|(?:총\s*)?누적|million|billion))/i;
+/** 이보다 큰 원 금액은 상품·요금 가격이 아니라 누적 거래액·매출 같은 숫자로 본다 [추론] */
+const MAX_PRICE_WON = 100_000_000;
 const SHIPPING = /무료\s*배송|배송[비료]\s*(?:는|은|:)?\s*(?:무료|₩?\s*\d[\d,]*\s*원?)|(?:당일|익일)\s*(?:발송|출고|배송)|(?:오늘|내일|모레)\s*(?:도착|출발|발송)|새벽\s*배송|\d\s*(?:영업)?일\s*(?:이내|안에|내)?\s*(?:에\s*)?(?:발송|출고|배송|도착)|(?:배송|출고)(?:은|는|까지|기간|소요|평균|보통|약|결제|후|영업일|평일|기준|[\s:~\-\d]){0,12}\d\s*(?:영업)?일/;
 /** 왕복·반품 배송비는 배송 조건이 아니라 반품 조건이다 */
 const NOT_SHIPPING_BEFORE = /(왕복|편도|반품|교환)\s*$/;
@@ -79,12 +81,15 @@ const REVIEWS = /(?:후기|리뷰|상품평|구매평)\s*[([]?\s*(\d[\d,]*)(?![\
 
 /** 본문 글자에서 상품·요금 가격 하나. 배송비·적립금·쿠폰 금액은 건너뛴다 */
 export function findPrice(text: string): Hit | null {
-  return find(text, PRICE, (m) => !NOT_PRICE_BEFORE.test(text.slice(Math.max(0, m.index - 12), m.index)) && !NOT_PRICE_AFTER.test(text.slice(m.index + m[0].length, m.index + m[0].length + 10)));
+  return find(text, PRICE, (m) => {
+    if (NOT_PRICE_BEFORE.test(text.slice(Math.max(0, m.index - 12), m.index)) || NOT_PRICE_AFTER.test(text.slice(m.index + m[0].length, m.index + m[0].length + 10))) return false;
+    return !(/^[\d,\s]+원$/.test(m[0]) && Number(m[0].replace(/[^\d]/g, "")) >= MAX_PRICE_WON);
+  });
 }
 
 /** JSON-LD에서 Product·Offer와 가격을 찾는다. 깨진 JSON은 건너뛴다. */
-export function structuredInfo(html: string): { product: boolean; price: string | null } {
-  const out = { product: false, price: null as string | null };
+export function structuredInfo(html: string): { product: boolean; price: string | null; currency: string | null } {
+  const out = { product: false, price: null as string | null, currency: null as string | null };
   const walk = (v: unknown, depth: number): void => {
     if (depth > 8 || v === null || typeof v !== "object") return;
     if (Array.isArray(v)) return v.slice(0, 200).forEach((x) => walk(x, depth + 1));
@@ -93,7 +98,10 @@ export function structuredInfo(html: string): { product: boolean; price: string 
     if (types.some((t) => t === "Product" || t === "ProductGroup" || t === "SoftwareApplication")) out.product = true;
     if (types.some((t) => t === "Offer" || t === "AggregateOffer")) {
       const p = o.price ?? o.lowPrice;
-      if (out.price === null && (typeof p === "string" || typeof p === "number") && /\d/.test(String(p))) out.price = String(p).slice(0, 30);
+      if (out.price === null && (typeof p === "string" || typeof p === "number") && /\d/.test(String(p))) {
+        out.price = String(p).slice(0, 30);
+        out.currency = typeof o.priceCurrency === "string" && /^[A-Za-z]{3}$/.test(o.priceCurrency) ? o.priceCurrency.toUpperCase() : null;
+      }
     }
     Object.values(o).forEach((x) => walk(x, depth + 1));
   };

@@ -1,4 +1,4 @@
-// 생성 파일: packages/core (저장소 e7ed331 기준)를 scripts/build-pilot.mjs로 묶은 것. 직접 고치지 마세요.
+// 생성 파일: packages/core (저장소 7ba4295 기준)를 scripts/build-pilot.mjs로 묶은 것. 직접 고치지 마세요.
 
 // packages/core/src/html.ts
 function htmlToText(html) {
@@ -76,17 +76,21 @@ function snippet(text, h) {
 }
 var PRICE = /(?:₩\s*|\$\s?)\d[\d,.]*|\d+\s*만\s*(?:\d+\s*천)?\s*원|\d{1,3}(?:,\d{3})+\s*원|\d{3,}\s*원/;
 var NOT_PRICE_BEFORE = /(배송비|배송료|적립금?|포인트|쿠폰|최소)\s*:?\s*$/;
-var NOT_PRICE_AFTER = /^\s*(이상|이하|미만|초과|적립|할인|쿠폰|구매\s*시)/;
+var NOT_PRICE_AFTER = /^(?:[kmb]\b|\s*(?:이상|이하|미만|초과|적립|할인|쿠폰|구매\s*시|의?\s*배송[비료]|(?:총\s*)?누적|million|billion))/i;
+var MAX_PRICE_WON = 1e8;
 var SHIPPING = /무료\s*배송|배송[비료]\s*(?:는|은|:)?\s*(?:무료|₩?\s*\d[\d,]*\s*원?)|(?:당일|익일)\s*(?:발송|출고|배송)|(?:오늘|내일|모레)\s*(?:도착|출발|발송)|새벽\s*배송|\d\s*(?:영업)?일\s*(?:이내|안에|내)?\s*(?:에\s*)?(?:발송|출고|배송|도착)|(?:배송|출고)(?:은|는|까지|기간|소요|평균|보통|약|결제|후|영업일|평일|기준|[\s:~\-\d]){0,12}\d\s*(?:영업)?일/;
 var NOT_SHIPPING_BEFORE = /(왕복|편도|반품|교환)\s*$/;
 var REFUND_SHOP = /(?:반품|환불|교환)[^.]{0,40}?(?:\d+\s*일|불가|가능|왕복|배송비)|\d+\s*일\s*(?:이내|안에|내)[^.]{0,20}?(?:반품|환불|교환)/;
 var REFUND_SERVICE = /(?:환불|해지|취소)[^.]{0,40}?(?:\d+\s*일|불가|가능|언제든|위약금)|(?:언제든|\d+\s*일\s*(?:이내|안에|내))[^.]{0,20}?(?:환불|해지|취소)/;
 var REVIEWS = /(?:후기|리뷰|상품평|구매평)\s*[([]?\s*(\d[\d,]*)(?![\d,]*\s*[.\-/년])|(\d[\d,]*)\s*개?의?\s*(?:후기|리뷰|상품평|구매평)/;
 function findPrice(text) {
-  return find(text, PRICE, (m) => !NOT_PRICE_BEFORE.test(text.slice(Math.max(0, m.index - 12), m.index)) && !NOT_PRICE_AFTER.test(text.slice(m.index + m[0].length, m.index + m[0].length + 10)));
+  return find(text, PRICE, (m) => {
+    if (NOT_PRICE_BEFORE.test(text.slice(Math.max(0, m.index - 12), m.index)) || NOT_PRICE_AFTER.test(text.slice(m.index + m[0].length, m.index + m[0].length + 10))) return false;
+    return !(/^[\d,\s]+원$/.test(m[0]) && Number(m[0].replace(/[^\d]/g, "")) >= MAX_PRICE_WON);
+  });
 }
 function structuredInfo(html) {
-  const out = { product: false, price: null };
+  const out = { product: false, price: null, currency: null };
   const walk = (v, depth) => {
     if (depth > 8 || v === null || typeof v !== "object") return;
     if (Array.isArray(v)) return v.slice(0, 200).forEach((x) => walk(x, depth + 1));
@@ -95,7 +99,10 @@ function structuredInfo(html) {
     if (types.some((t) => t === "Product" || t === "ProductGroup" || t === "SoftwareApplication")) out.product = true;
     if (types.some((t) => t === "Offer" || t === "AggregateOffer")) {
       const p = o.price ?? o.lowPrice;
-      if (out.price === null && (typeof p === "string" || typeof p === "number") && /\d/.test(String(p))) out.price = String(p).slice(0, 30);
+      if (out.price === null && (typeof p === "string" || typeof p === "number") && /\d/.test(String(p))) {
+        out.price = String(p).slice(0, 30);
+        out.currency = typeof o.priceCurrency === "string" && /^[A-Za-z]{3}$/.test(o.priceCurrency) ? o.priceCurrency.toUpperCase() : null;
+      }
     }
     Object.values(o).forEach((x) => walk(x, depth + 1));
   };
@@ -218,33 +225,41 @@ function whatLine(html) {
   const t = h1 ? h1[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : "";
   return t.length >= MIN_WHAT_CHARS ? t : null;
 }
+var plain = (s) => s.replace(/&(?:amp;)?(gt|lt|quot|#39);/g, (_, k) => ({ gt: ">", lt: "<", quot: '"', "#39": "'" })[k]);
+var notLicense = (text) => (m) => !/비독점|양도|라이선스|license/i.test(text.slice(Math.max(0, m.index - 30), m.index + m[0].length + 30));
 function readFacts(pages) {
   const read = pages.map((p) => {
     const shown = visibleHtml(p.html);
     return { ...p, shown, text: htmlToText(shown) };
   });
   const unsure = read.length === 0 || read.some((p) => p.truncated);
-  const fact = (id, look) => {
-    for (const p of read) {
-      const hit = look(p);
-      if (hit) return { id, status: "pass", value: hit.value.slice(0, 80), evidence: hit.evidence.slice(0, 80), page: p.url };
+  const fact = (id, first, ...looks) => {
+    const rank = (p) => p.purpose !== void 0 && first.includes(p.purpose) ? first.indexOf(p.purpose) : first.length;
+    const ordered = read.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i).map((x) => x.p);
+    for (const look of looks) {
+      for (const p of ordered) {
+        const hit = look(p);
+        if (hit) return { id, status: "pass", value: plain(hit.value).slice(0, 80), evidence: plain(hit.evidence).slice(0, 80), page: p.url };
+      }
     }
     return { id, status: unsure ? "unknown" : "fail" };
   };
   const byText = (h, text) => h ? { value: h.text.trim(), evidence: snippet(text, h) } : null;
   return [
-    fact("what", (p) => {
+    fact("what", [], (p) => {
       const line = whatLine(p.html);
       return line ? { value: line, evidence: line } : null;
     }),
-    fact("price", (p) => {
-      const h = byText(findPrice(p.text), p.text);
-      if (h) return h;
+    // 본문 글자를 읽은 쪽 전부에서 먼저 찾고, 없을 때만 구조화 데이터를 쓴다
+    fact("price", ["price", "product"], (p) => byText(findPrice(p.text), p.text), (p) => {
       const info = p.html.includes("ld+json") ? structuredInfo(visibleHtml(p.html, isJsonLd)) : null;
-      return info?.price ? { value: info.price, evidence: info.price } : null;
+      const n = Number(info?.price);
+      if (!info?.price || !(n > 0) || !info.currency && n < 100) return null;
+      const value = info.currency ? `${info.price} ${info.currency}` : info.price;
+      return { value, evidence: value };
     }),
-    fact("trial", (p) => byText(find(p.text, TRIAL), p.text)),
-    fact("where", (p) => {
+    fact("trial", ["price", "product"], (p) => byText(find(p.text, TRIAL), p.text)),
+    fact("where", ["connect"], (p) => {
       const h = byText(find(p.text, CONNECT) ?? find(p.text, SOLD_AT), p.text);
       if (h) return h;
       for (const a of anchors(p.shown)) {
@@ -260,14 +275,14 @@ function readFacts(pages) {
       }
       return null;
     }),
-    fact("cancel", (p) => byText(find(p.text, REFUND_SERVICE) ?? find(p.text, REFUND_SHOP), p.text))
+    fact("cancel", ["policy", "price", "product"], (p) => byText(find(p.text, REFUND_SERVICE, notLicense(p.text)) ?? find(p.text, REFUND_SHOP, notLicense(p.text)), p.text))
   ];
 }
 var PRICE_TEXT = /^(?:요금제?|가격(?:\s*(?:안내|정책))?|플랜|pricing|plans?|prices?)$/i;
 var POLICY = [
   [/(?:refund|return|cancel)/i, /환불|반품|교환|해지/, 3],
-  [/(?:faq|help|guide|support)/i, /자주\s*묻는|FAQ|이용\s*안내|고객\s*센터|도움말/i, 2],
-  [/(?:terms|policy|agreement)/i, /이용\s*약관/, 1]
+  [/(?:faq|help|guide(?!line)|support)/i, /자주\s*묻는|FAQ|이용\s*안내|고객\s*센터|도움말/i, 2],
+  [/(?:terms|(?<!privacy[-_]?)policy|agreement)/i, /이용\s*약관/, 1]
 ];
 var CONNECT_PATH = /^\/(?:[a-z-]{2,5}\/)?(?:integrations?|apps|connect|developers?|api|stores?|stockists?)\/?(?:[?#]|$)/i;
 var CONNECT_TEXT = /^(?:연동|integrations?|앱\s*연동|개발자|API|입점처|판매처|매장\s*안내|stores?|stockists?)$/i;
@@ -295,7 +310,9 @@ function findFactPages(html, domain) {
     }
     if (SHOP_LINKS.some((re) => re.test(readable))) offer("product", path, 1);
     if (PRICING_LINKS.some((re) => re.test(readable)) || PRICE_TEXT.test(a.text)) offer("price", path, 1);
-    for (const [byPath, byText, score] of POLICY) if (byPath.test(readable) || byText.test(a.text)) offer("policy", path, score);
+    if (!/privacy|brand|개인정보/i.test(`${readable} ${a.text}`)) {
+      for (const [byPath, byText, score] of POLICY) if (byPath.test(readable) || byText.test(a.text)) offer("policy", path, score);
+    }
     if (CONNECT_PATH.test(readable) || CONNECT_TEXT.test(a.text)) offer("connect", path, 1);
   }
   const order = ["product", "price", "policy", "connect"];
@@ -305,6 +322,7 @@ function guessKind(html, path, pages) {
   const platform = siteSignals(html).platform;
   if (platform === "cafe24" || platform === "shopify") return "shop";
   if (pages.some((p) => p.purpose === "product")) return "shop";
+  if (/장바구니|add\s*to\s*cart/i.test(html)) return "shop";
   let readable = path;
   try {
     readable = decodeURIComponent(path);
